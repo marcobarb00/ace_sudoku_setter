@@ -17,6 +17,7 @@ Pick a tool on the left, then:
 
 | Tool type | How |
 |---|---|
+| Select object | click any object to select it (click again to cycle through stacked objects); type to edit its clue, Del removes |
 | Given digits | select cells (drag; Ctrl/Shift adds), type a digit; Del clears |
 | Regions (jigsaw) | select cells, type 1–9 to assign a region, 0 to remove |
 | Lines | drag through cell centres (diagonals ok, drag back to undo a step). Click a line to select it, Del removes |
@@ -25,6 +26,8 @@ Pick a tool on the left, then:
 | Quadruple | click a grid intersection, type up to 4 digits |
 | Cell marks | click/drag to toggle |
 | Outside clues | click a cell outside the grid, type the clue. Little killer: click again to rotate the arrow |
+
+Objects of the same type can't be stacked: a line can't run along a segment of another line of its type (crossing and branching are fine), and cages of the same type can't share cells.
 
 Right-click deletes the current tool's item under the pointer. Ctrl+Z / Ctrl+Y undo/redo.
 

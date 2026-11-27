@@ -9,7 +9,7 @@
   const STORE = 'acesudokusetter.v1', OLD_STORE = 'gridsmith.v1';
 
   const TOOL_GROUPS = [
-    ['Basics', ['given', 'region']],
+    ['Basics', ['pick', 'given', 'region']],
     ['Lines', ['thermo', 'slowthermo', 'arrow', 'renban', 'nabner', 'gwhisper', 'dwhisper', 'palindrome', 'zipper', 'between', 'regionsum', 'entropic', 'modular', 'parity']],
     ['Binary (custom)', ['hamming', 'xor']],
     ['Cages', ['killer', 'extraregion']],
@@ -17,10 +17,11 @@
     ['Cell marks', ['odd', 'even', 'min', 'max']],
     ['Outside clues', ['littlekiller', 'sandwich', 'skyscraper', 'xsum']]
   ];
-  const BASIC = { given: { label: 'Given digits', kind: 'select' }, region: { label: 'Regions (jigsaw)', kind: 'select' } };
+  const BASIC = { pick: { label: 'Select object', kind: 'pick' }, given: { label: 'Given digits', kind: 'select' }, region: { label: 'Regions (jigsaw)', kind: 'select' } };
   const LINE_W = { thermo: .3, slowthermo: .3, renban: .3, nabner: .3, gwhisper: .2, dwhisper: .2, palindrome: .2, zipper: .2,
     entropic: .2, modular: .2, parity: .12, regionsum: .12, between: .08, hamming: .22, arrow: .05 };
   const HELP = {
+    pick: 'Click any object (line, cage, dot, quadruple, outside clue, cell mark) to select it. Click the same spot again to cycle through objects stacked there. Type to edit its clue, <kbd>Del</kbd> removes it. Right-click deletes the object under the pointer.',
     select: 'Click or drag to select cells, then type a digit to place a given. <kbd>Del</kbd> clears.',
     region: 'Select cells and type <kbd>1</kbd>–<kbd>9</kbd> to put them in that region. <kbd>0</kbd> removes them from any region. Bold borders follow automatically.',
     line: 'Drag through cell centres to draw (diagonal steps are fine; drag back to undo a step). Click a line to select it, <kbd>Del</kbd> removes it. Right-click a cell deletes this tool\'s lines there.',
@@ -313,7 +314,7 @@
     for (const it of items) { const k = T[it.type].kind; if (k === 'edge' || k === 'vertex' || k === 'outside') o.push(itemSvg(it)); }
     // drag previews
     if (st.drag && st.drag.type === 'line' && st.drag.path.length > 1) o.push(`<g opacity=".7">${lineSvg({ type: st.tool, cells: st.drag.path })}</g>`);
-    if (st.drag && st.drag.type === 'cage') o.push(`<path d="${cagePath(st.drag.cells, .07 * S)}" fill="none" stroke="#ff7a00" stroke-width="2" stroke-dasharray="5 3"/>`);
+    if (st.drag && st.drag.type === 'cage') o.push(`<path d="${cagePath(st.drag.cells.filter(i => !st.drag.taken.has(i)), .07 * S)}" fill="none" stroke="#ff7a00" stroke-width="2" stroke-dasharray="5 3"/>`);
     // region numbers while painting regions
     if (st.mode === 'set' && st.tool === 'region' && !P.squish) for (let i = 0; i < NN; i++) if (P.regions[i] >= 0) { const [x, y] = tl(i); o.push(`<text x="${x + S - 5}" y="${y + 13}" font-size="11" text-anchor="end" fill="#b0a58f">${P.regions[i] + 1}</text>`); }
     // digits
@@ -384,6 +385,53 @@
   }
   const itemsOfAt = (type, i) => P.items.filter(it => it.type === type && (it.cells || []).includes(i));
 
+  // same-type items may not overlap: lines can't share a segment, cages can't share a cell
+  const segKey = (a, b) => a < b ? a + ',' + b : b + ',' + a;
+  function takenSegments(type) {
+    const s = new Set();
+    for (const it of P.items) if (it.type === type) for (let k = 1; k < it.cells.length; k++) s.add(segKey(it.cells[k - 1], it.cells[k]));
+    return s;
+  }
+  function takenCells(type) {
+    const s = new Set();
+    for (const it of P.items) if (it.type === type) for (const c of it.cells) s.add(c);
+    return s;
+  }
+
+  // hit-testing for the Select object tool, topmost first: dots/quads/outside clues, lines, cages, shading/marks
+  function distToPath(p, cells) {
+    const pts = cells.map(i => { const [r, c] = rc(i); return [c + .5, r + .5]; });
+    if (pts.length === 1) return Math.hypot(p.gx - pts[0][0], p.gy - pts[0][1]);
+    let best = Infinity;
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, ay] = pts[k - 1], [bx, by] = pts[k], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((p.gx - ax) * dx + (p.gy - ay) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(p.gx - ax - t * dx, p.gy - ay - t * dy));
+    }
+    return best;
+  }
+  function itemsAtPoint(p) {
+    const small = [], lines = [], cages = [], marks = [];
+    for (let j = P.items.length - 1; j >= 0; j--) {
+      const it = P.items[j], k = T[it.type].kind;
+      if (k === 'vertex') { if (Math.abs(p.gy - it.v[0]) < .3 && Math.abs(p.gx - it.v[1]) < .3) small.push(it); }
+      else if (k === 'edge') {
+        const [[r1, c1], [r2, c2]] = it.cells.map(rc);
+        if (Math.hypot(p.gy - (r1 + r2 + 1) / 2, p.gx - (c1 + c2 + 1) / 2) < .22) small.push(it);
+      } else if (k === 'outside') { if (it.o[0] === p.r && it.o[1] === p.c) small.push(it); }
+      else if (!p.inside) continue;
+      else if (k === 'line') { if (distToPath(p, it.cells) < .32) lines.push(it); }
+      else if (k === 'cage' && it.type !== 'extraregion') { if (it.cells.includes(p.i)) cages.push(it); }
+      else if (it.cells.includes(p.i)) marks.push(it);
+    }
+    return small.concat(lines, cages, marks);
+  }
+  function pickAt(p) {
+    const hits = itemsAtPoint(p), k = hits.indexOf(st.selItem);
+    st.selItem = hits.length ? hits[(k + 1) % hits.length] : null;
+    st.pickHits = hits.length;
+  }
+
   svg.addEventListener('pointerdown', e => {
     if (e.button === 2) return;
     e.preventDefault(); svg.focus({ preventScroll: true });
@@ -391,8 +439,9 @@
     if (st.mode === 'solve' || toolKind() === 'select') { startSelect(p, e); render(); return; }
     st.sel.clear();
     switch (toolKind()) {
-      case 'line': if (p.inside) st.drag = { type: 'line', path: [p.i] }; break;
-      case 'cage': if (p.inside) st.drag = { type: 'cage', cells: [p.i], moved: false }; break;
+      case 'pick': pickAt(p); break;
+      case 'line': if (p.inside) st.drag = { type: 'line', path: [p.i], taken: takenSegments(st.tool) }; break;
+      case 'cage': if (p.inside) st.drag = { type: 'cage', cells: [p.i], moved: false, taken: takenCells(st.tool) }; break;
       case 'cell': if (p.inside) { commit(); st.drag = { type: 'paint', add: !itemsOfAt(st.tool, p.i).length }; paintCell(p.i, st.drag.add); } break;
       case 'edge': clickEdge(p, false); break;
       case 'vertex': clickVertex(p, false); break;
@@ -415,10 +464,19 @@
       if (path.length > 1 && p.i === path[path.length - 2]) { path.pop(); }
       else {
         const [r1, c1] = rc(last), [r2, c2] = rc(p.i);
-        if (Math.max(Math.abs(r1 - r2), Math.abs(c1 - c2)) === 1 && !path.includes(p.i)) path.push(p.i);
+        if (Math.max(Math.abs(r1 - r2), Math.abs(c1 - c2)) === 1 && !path.includes(p.i)) {
+          if (dr.taken.has(segKey(last, p.i))) {
+            if (!dr.blocked) { dr.blocked = true; out(`Can't draw over another ${esc(T[st.tool].label)}: lines of the same type may cross or branch, but not overlap.`); }
+          } else path.push(p.i);
+        }
       }
     } else if (dr.type === 'cage') {
-      if (!dr.cells.includes(p.i)) { dr.cells.push(p.i); dr.moved = true; }
+      if (!dr.cells.includes(p.i)) {
+        dr.moved = true;
+        if (dr.taken.has(p.i)) {
+          if (!dr.blocked) { dr.blocked = true; out(`Skipped cells already in a ${esc(T[st.tool].label)}: cages of the same type can't overlap.`); }
+        } else dr.cells.push(p.i);
+      }
     } else if (dr.type === 'paint') paintCell(p.i, dr.add);
     render();
   });
@@ -436,9 +494,8 @@
       const hits = itemsOfAt(st.tool, dr.cells[0]);
       if (!dr.moved && hits.length) st.selItem = hits[0];
       else {
-        const cells = dr.cells.slice().sort((a, b) => a - b);
-        const same = P.items.find(it => it.type === st.tool && it.cells.join() === cells.join());
-        if (same) st.selItem = same;
+        const cells = dr.cells.filter(i => !dr.taken.has(i)).sort((a, b) => a - b);
+        if (!cells.length) st.selItem = hits[0] || null;
         else { commit(); const it = { type: st.tool, cells }; if (T[st.tool].valued) it.value = null; P.items.push(it); st.selItem = it; puzzleChanged(); }
       }
     } else if (dr.type === 'paint') puzzleChanged();
@@ -456,7 +513,11 @@
     e.preventDefault();
     if (st.mode !== 'set') return;
     const p = pos(e), k = toolKind();
-    if (k === 'line' || k === 'cage' || k === 'cell') {
+    if (k === 'pick') {
+      const hits = itemsAtPoint(p); if (!hits.length) return;
+      const victim = hits.includes(st.selItem) ? st.selItem : hits[0];
+      commit(); P.items = P.items.filter(it => it !== victim); puzzleChanged();
+    } else if (k === 'line' || k === 'cage' || k === 'cell') {
       if (!p.inside) return;
       const hits = itemsOfAt(st.tool, p.i); if (!hits.length) return;
       commit(); P.items = P.items.filter(it => it !== hits[hits.length - 1]); puzzleChanged();
@@ -751,7 +812,8 @@
     const t = tdef(id), k = t.kind, col = t.color || '#444';
     const w = id === 'arrow' ? 2 : Math.max(2, (LINE_W[id] || .2) * 14);
     let b = '';
-    if (id === 'given') b = '<text x="12" y="17" font-size="15" text-anchor="middle" font-weight="700" fill="#222">5</text>';
+    if (id === 'pick') b = '<path d="M6 3l12 9.5-5.6.9 3.4 6.4-2.4 1.3-3.4-6.5L6 18.5z" fill="#fff" stroke="#222" stroke-width="1.6" stroke-linejoin="round"/>';
+    else if (id === 'given') b = '<text x="12" y="17" font-size="15" text-anchor="middle" font-weight="700" fill="#222">5</text>';
     else if (id === 'region') b = '<path d="M3 3h18v18H3zM3 12h9V3M12 21v-6h9" fill="none" stroke="#222" stroke-width="2"/>';
     else if (k === 'line') {
       b = `<path d="M5 18L11 9L19 13" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -845,7 +907,8 @@
       if (t.valued) val = it.type === 'quad'
         ? `<input id="ipVal" value="${(it.values || []).join('')}" placeholder="digits">`
         : `<input id="ipVal" type="number" min="0" max="999" value="${it.value == null ? '' : it.value}" placeholder="${it.type === 'xor' ? '0' : 'clue'}">`;
-      ip.innerHTML = `<h3>Selected: ${esc(t.label)}</h3><div class="row">${val}<button id="ipDel">Delete</button></div>`;
+      const cycle = st.tool === 'pick' && st.pickHits > 1 ? `<p class="muted" style="margin-top:6px">${st.pickHits} objects here: click again for the next one.</p>` : '';
+      ip.innerHTML = `<h3>Selected: ${esc(t.label)}</h3><div class="row">${val}<button id="ipDel">Delete</button></div>${cycle}`;
       ip.hidden = false;
       $('ipDel').onclick = deleteSelItem;
       const iv = $('ipVal');
