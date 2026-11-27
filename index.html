@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ace Sudoku Setter</title>
+<meta name="description" content="Set and solve variant sudoku in the browser: killer, thermo, arrows, whispers, renban, kropki, Squishdoku, Hamming lines, XOR cages and more, with a built-in solver.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect x=%222%22 y=%222%22 width=%2220%22 height=%2220%22 rx=%222%22 fill=%22%23fff%22 stroke=%22%23222%22 stroke-width=%221.6%22/%3E%3Cpath d=%22M5 19 19 5%22 stroke=%22%230f8f8f%22 stroke-width=%223.5%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 24 24" class="logo" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M8.7 2v20M15.3 2v20M2 8.7h20M2 15.3h20"/><path class="logo-line" d="M5.3 18.7 12 12l6.7-6.7"/></svg>
+    <span>Ace Sudoku Setter</span><small>variant sudoku</small></div>
+  <div class="seg modes" role="tablist">
+    <button id="modeSet" class="on" title="Setting mode">Set</button>
+    <button id="modeSolve" title="Solving mode">Solve</button>
+  </div>
+  <div class="actions">
+    <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+    <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
+    <button id="btnNew">New</button>
+    <select id="examples" title="Load an example">
+      <option value="">Examples…</option>
+      <option value="hh">Heaps and Hypercubes</option>
+      <option value="killer">Killer + thermo demo</option>
+      <option value="squish">Squishdoku demo</option>
+    </select>
+    <button id="btnShare" class="accent">Share link</button>
+    <button id="btnExport">Export</button>
+    <label class="btn" title="Import a .json puzzle file">Import<input type="file" id="fileImport" accept=".json,application/json" hidden></label>
+  </div>
+</header>
+
+<main>
+  <aside class="left">
+    <div id="setPanel">
+      <section>
+        <h3>Global rules</h3>
+        <div id="globals" class="globals"></div>
+      </section>
+      <section>
+        <h3>Tools</h3>
+        <div id="tools"></div>
+      </section>
+    </div>
+    <div id="solvePanel" hidden>
+      <section>
+        <h3>Entry mode</h3>
+        <div class="seg entry" id="entryModes">
+          <button data-m="normal" class="on" title="Z">Digit</button>
+          <button data-m="corner" title="X / hold Shift">Corner</button>
+          <button data-m="center" title="C / hold Ctrl">Centre</button>
+          <button data-m="color" title="V">Colour</button>
+        </div>
+        <div id="numpad" class="numpad"></div>
+        <div class="row"><button id="btnDel" class="wide">Delete</button></div>
+      </section>
+      <section>
+        <h3>Timer</h3>
+        <div class="timer"><span id="timer">00:00</span><button id="btnPause" class="mini">Pause</button><button id="btnRestart" class="mini">Restart</button></div>
+      </section>
+      <section class="help">
+        <h3>Keys</h3>
+        <p><kbd>1–9</kbd> digit · <kbd>Shift</kbd>+digit corner · <kbd>Ctrl</kbd>/<kbd>Alt</kbd>+digit centre<br>
+        <kbd>Z X C V</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clear<br>
+        Drag to select, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to add, double-click selects matching digits. Arrow keys move.</p>
+      </section>
+    </div>
+  </aside>
+
+  <section class="board">
+    <div class="titlebar"><h1 id="pTitle"></h1><span id="pAuthor"></span></div>
+    <div class="gridwrap"><svg id="grid" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="Sudoku grid"></svg></div>
+    <div id="status" class="status"></div>
+  </section>
+
+  <aside class="right">
+    <section id="itemPanel" class="itempanel" hidden></section>
+    <section id="toolHelp" class="help"></section>
+    <section id="metaSet">
+      <h3>Puzzle</h3>
+      <input id="inTitle" placeholder="Title" autocomplete="off">
+      <input id="inAuthor" placeholder="Author" autocomplete="off">
+      <div class="lbl">Rules <button id="btnAutoRules" class="mini" title="Fill with auto-generated rules">Auto-fill</button></div>
+      <textarea id="inRules" rows="7" placeholder="Leave empty to use the auto-generated rules (shown when solving)."></textarea>
+    </section>
+    <section id="rulesView" hidden>
+      <h3>Rules</h3>
+      <div id="rulesText" class="rules"></div>
+    </section>
+    <section>
+      <h3>Computer help</h3>
+      <label class="chk"><input type="checkbox" id="chkTC" checked> True candidates <span class="muted">(live)</span></label>
+      <label class="chk"><input type="checkbox" id="chkConf" checked> Highlight rule breaks</label>
+      <div class="btns">
+        <button id="btnCount">Count solutions</button>
+        <button id="btnSolve">Show solution</button>
+        <button id="btnLogic" data-set>Logic pass</button>
+        <button id="btnHint" data-solve>Hint</button>
+        <button id="btnFill" data-solve>Fill candidates</button>
+        <button id="btnCheck" data-solve>Check</button>
+      </div>
+      <div id="solverOut" class="out"></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="dlgNew">
+  <form method="dialog">
+    <h3>New puzzle</h3>
+    <label>Grid
+      <select id="newSize">
+        <option value="9">9×9 classic</option>
+        <option value="8">8×8 (2×4 boxes)</option>
+        <option value="7">7×7 (no boxes — paint regions)</option>
+        <option value="sq">7×7 Squishdoku (digits 1–9)</option>
+        <option value="6">6×6 (2×3 boxes)</option>
+        <option value="5">5×5 (no boxes — paint regions)</option>
+        <option value="4">4×4 (2×2 boxes)</option>
+      </select>
+    </label>
+    <p class="muted">This clears the current puzzle (you can still undo).</p>
+    <div class="row end"><button value="cancel">Cancel</button><button value="ok" class="accent">Create</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgShare">
+  <form method="dialog">
+    <h3>Share link</h3>
+    <p class="muted">Anyone with this link opens the puzzle in solving mode. The whole puzzle is stored in the link itself.</p>
+    <input id="shareUrl" readonly>
+    <div class="row end"><button type="button" id="btnCopy" class="accent">Copy</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgConfirm">
+  <form method="dialog">
+    <p id="confirmText"></p>
+    <div class="row end"><button value="no">Cancel</button><button value="yes" class="accent">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgExport">
+  <form method="dialog">
+    <h3>Export puzzle</h3>
+    <p class="muted">Save this JSON to a file to load it later with Import.</p>
+    <textarea id="exportText" rows="10" readonly></textarea>
+    <div class="row end"><button type="button" id="btnExpCopy">Copy</button><button type="button" id="btnExpDl" class="accent">Download .json</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<script src="constraints.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
