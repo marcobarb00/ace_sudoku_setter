@@ -48,10 +48,23 @@ Objects of the same type can't be stacked: a line can't run along a segment of a
 - **Global rules:** diagonals, anti-king, anti-knight, non-consecutive, disjoint groups, negative kropki and negative X/V
 - **Grids:** 4×4 to 9×9, plus **Squishdoku** (7×7 grid, digits 1–9, nine overlapping 3×3 boxes)
 
-Two binary constraints that aren't found elsewhere:
+### Custom constraints
 
-- **Hamming line** (teal, dashed centre): adjacent digits differ in exactly one binary place (1 = 0001 … 9 = 1001).
-- **XOR cage** (grey): no repeats, and the bitwise XOR of the digits is 0, i.e. each binary column has an even number of 1s. With a clue N, the XOR equals N.
+Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own constraint without writing code:
+
+- **Shape:** line, cage, dot between two cells, or cell mark.
+- **What the rule looks at:** each pair of neighbouring cells on a line, every pair of cells, all the digits together, each cell on its own, or a marked cell and its orthogonal neighbours.
+- **Formula:** a condition that is true when the digits are allowed, e.g. `abs(a - b) >= 5`, `sum == N`, `max - min == len - 1`, `popcount(a ^ b) == 1`. The builder lists the names you can use and shows live which digit pairs, digits or sample groups the formula allows.
+- Options for "digits can't repeat" and a clue **N** (with a value to use when the clue is left empty), plus colour, line style, cage border/fill, dot shape or cell shape, and the rule text solvers see.
+
+The definition is stored inside the puzzle, so it travels with share links, exports and autosave. No server is involved. Formulas are parsed by the app and never run as code, so opening someone else's puzzle is safe. The solver, true candidates and rule-break highlighting work for custom constraints like for built-in ones.
+
+Constraints you create are also saved to **your library** (in this browser). **Library…** adds them to other puzzles. It also holds two examples:
+
+- **Hamming line** (teal, dashed centre): `popcount(a ^ b) == 1`, so adjacent digits differ in exactly one binary place (1 = 0001 … 9 = 1001).
+- **XOR cage** (grey): no repeats and `xor == N` with N = 0 when there's no clue, i.e. each binary column has an even number of 1s.
+
+Older puzzles and links that use Hamming lines or XOR cages still open; the examples are added to them automatically.
 
 ## Solving and computer help
 

@@ -150,6 +150,19 @@
   </form>
 </dialog>
 
+<dialog id="dlgCustom" class="wide">
+  <form method="dialog" id="customForm"></form>
+</dialog>
+
+<dialog id="dlgLib" class="wide">
+  <form method="dialog">
+    <h3>Constraint library</h3>
+    <p class="muted">Constraints you create are kept in this browser. Adding one copies it into the puzzle, so it travels with share links and exports.</p>
+    <div id="libList" class="liblist"></div>
+    <div class="row end"><button type="button" id="libNew">New constraint…</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
 <script src="constraints.js"></script>
 <script src="app.js"></script>
 </body>

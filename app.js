@@ -6,12 +6,11 @@
   const svg = $('grid');
   const T = SV.TYPES;
   const COLORS = ['', '#cfcfcf', '#ff9e9e', '#ffc98a', '#fff07a', '#b9ee9e', '#a3d9ff', '#c6b0ff', '#ffb3e6', '#8f8f8f'];
-  const STORE = 'acesudokusetter.v1', OLD_STORE = 'gridsmith.v1';
+  const STORE = 'acesudokusetter.v1', OLD_STORE = 'gridsmith.v1', LIB_STORE = 'acesudokusetter.library.v1';
 
   const TOOL_GROUPS = [
     ['Basics', ['pick', 'given', 'region']],
     ['Lines', ['thermo', 'slowthermo', 'arrow', 'renban', 'nabner', 'gwhisper', 'dwhisper', 'palindrome', 'zipper', 'between', 'regionsum', 'entropic', 'modular', 'parity']],
-    ['Binary (custom)', ['hamming', 'xor']],
     ['Cages', ['killer', 'extraregion']],
     ['Dots & corners', ['kropkiW', 'kropkiB', 'xvX', 'xvV', 'quad']],
     ['Cell marks', ['odd', 'even', 'min', 'max']],
@@ -19,7 +18,7 @@
   ];
   const BASIC = { pick: { label: 'Select object', kind: 'pick' }, given: { label: 'Given digits', kind: 'select' }, region: { label: 'Regions (jigsaw)', kind: 'select' } };
   const LINE_W = { thermo: .3, slowthermo: .3, renban: .3, nabner: .3, gwhisper: .2, dwhisper: .2, palindrome: .2, zipper: .2,
-    entropic: .2, modular: .2, parity: .12, regionsum: .12, between: .08, hamming: .22, arrow: .05 };
+    entropic: .2, modular: .2, parity: .12, regionsum: .12, between: .08, arrow: .05 };
   const HELP = {
     pick: 'Click any object (line, cage, dot, quadruple, outside clue, cell mark) to select it. Click the same spot again to cycle through objects stacked there. Type to edit its clue, <kbd>Del</kbd> removes it. Right-click deletes the object under the pointer.',
     select: 'Click or drag to select cells, then type a digit to place a given. <kbd>Del</kbd> clears.',
@@ -61,8 +60,31 @@
     if (Array.isArray(p.regions) && p.regions.length === q.size * q.size) q.regions = p.regions.slice();
     if (Array.isArray(p.givens) && p.givens.length === q.size * q.size) q.givens = p.givens.map(v => +v || 0);
     q.global = Object.assign({}, p.global || {});
-    q.items = (p.items || []).filter(it => T[it.type]);
+    // custom constraint definitions (validated), plus the built-in examples older puzzles relied on
+    const custom = [], items = Array.isArray(p.items) ? p.items : [];
+    for (const d of Array.isArray(p.custom) ? p.custom : []) { const c = SV.cleanCustom(d); if (c && !custom.some(x => x.id === c.id)) custom.push(c); }
+    const used = new Set(items.map(it => it && it.type));
+    for (const ex of SV.CUSTOM_EXAMPLES) if (used.has(ex.id) && !custom.some(x => x.id === ex.id)) custom.push(SV.cleanCustom(ex));
+    q.custom = custom;
+    SV.setCustom(custom);
+    q.items = items.map(it => cleanItem(it, q.size * q.size)).filter(Boolean);
     return q;
+  }
+  // Keeps only the fields each kind of item uses, as numbers: puzzles from links and files are untrusted.
+  function cleanItem(it, NN) {
+    if (!it || typeof it !== 'object' || !T[it.type]) return null;
+    const k = T[it.type].kind, int = v => Number.isFinite(+v) ? Math.round(+v) : null;
+    const out = { type: it.type };
+    if (k === 'vertex') { out.v = (it.v || []).slice(0, 2).map(int); out.values = (it.values || []).map(int).filter(v => v >= 1 && v <= 9).slice(0, 4); return out.v.length === 2 && !out.v.includes(null) ? out : null; }
+    if (k === 'outside') {
+      out.o = (it.o || []).slice(0, 2).map(int); if (out.o.length !== 2 || out.o.includes(null)) return null;
+      if (it.d) out.d = it.d.slice(0, 2).map(int);
+    } else {
+      out.cells = (Array.isArray(it.cells) ? it.cells : []).map(int).filter(c => c !== null && c >= 0 && c < NN);
+      if (!out.cells.length) return null;
+    }
+    if ('value' in it) out.value = it.value == null || it.value === '' ? null : int(it.value);
+    return out;
   }
 
   // ---------- undo ----------
@@ -79,7 +101,13 @@
   function undo() { const u = st.undo[st.mode]; if (!u.length) return; st.redo[st.mode].push(snapshot()); restore(u.pop()); }
   function redo() { const r = st.redo[st.mode]; if (!r.length) return; st.undo[st.mode].push(snapshot()); restore(r.pop()); }
 
+  let customSig = '';
   function puzzleChanged() {
+    if (!Array.isArray(P.custom)) P.custom = [];
+    SV.setCustom(P.custom);
+    if (!tdef(st.tool)) st.tool = 'pick';
+    const sig = JSON.stringify(P.custom);
+    if (sig !== customSig) { customSig = sig; buildTools(); }
     model = null; st.overlay = null; st.logic = null; st.hint = null; st.wrong.clear();
     if (st.sol.values.length !== NC()) st.sol = blankSol();
     if (st.selItem && !P.items.includes(st.selItem)) st.selItem = null;
@@ -167,7 +195,9 @@
 
   // ---------- drawing items ----------
   function lineSvg(it) {
-    const t = T[it.type], col = t.color, w = (LINE_W[it.type] || .2) * S;
+    const t = T[it.type];
+    if (t.custom) return customLineSvg(it, t.def.style);
+    const col = t.color, w = (LINE_W[it.type] || .2) * S;
     const pts = it.cells.map(ctr);
     if (it.type === 'arrow') {
       const [bx, by] = pts[0], R = .38 * S;
@@ -190,24 +220,22 @@
     if (it.type === 'thermo' || it.type === 'slowthermo') s += `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="${.36 * S}" fill="${col}"/>`;
     s += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity="${op}" stroke-width="${f(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
     if (it.type === 'slowthermo') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${.07 * S}" stroke-dasharray="0 ${.16 * S}" stroke-linecap="round"/>`;
-    if (it.type === 'hamming') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${.045 * S}" stroke-dasharray="${.1 * S} ${.075 * S}" stroke-linejoin="round"/>`;
     if (it.type === 'between') for (const p of [pts[0], pts[pts.length - 1]]) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${.38 * S}" fill="#fff" stroke="${col}" stroke-width="3"/>`;
     return s;
   }
   function cageSvg(it) {
+    if (T[it.type].custom) return customCageSvg(it, T[it.type].def.style);
     let s = '';
-    if (it.type === 'xor') for (const c of it.cells) { const [x, y] = tl(c); s += `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#6e6e6e" fill-opacity=".17"/>`; }
     if (it.type === 'extraregion') { for (const c of it.cells) { const [x, y] = tl(c); s += `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#8fb4ff" fill-opacity=".3"/>`; } return s; }
-    s += `<path d="${cagePath(it.cells, .07 * S)}" fill="none" stroke="${it.type === 'xor' ? '#444' : '#222'}" stroke-width="1.4" stroke-dasharray="5 3.5"/>`;
+    s += `<path d="${cagePath(it.cells, .07 * S)}" fill="none" stroke="#222" stroke-width="1.4" stroke-dasharray="5 3.5"/>`;
     if (it.value != null && it.value !== '') {
-      const first = Math.min(...it.cells), [x, y] = tl(first), label = (it.type === 'xor' ? '⊕' : '') + it.value;
-      s += `<rect x="${x + 2}" y="${y + 2}" width="${8 + label.length * .13 * S}" height="${.27 * S}" fill="#fffdf8"/>`;
-      s += `<text x="${x + 5}" y="${y + .24 * S}" font-size="${.21 * S}" class="clue">${esc(label)}</text>`;
+      s += clueLabel(Math.min(...it.cells), String(it.value));
     }
     return s;
   }
   function edgeSvg(it) {
     const [a, b] = it.cells.map(ctr), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+    if (T[it.type].custom) return customEdgeSvg(x, y, T[it.type].def.style);
     if (it.type === 'kropkiW') return `<circle cx="${x}" cy="${y}" r="${.12 * S}" fill="#fff" stroke="#222" stroke-width="1.8"/>`;
     if (it.type === 'kropkiB') return `<circle cx="${x}" cy="${y}" r="${.12 * S}" fill="#222"/>`;
     const L = it.type === 'xvX' ? 'X' : 'V';
@@ -239,6 +267,7 @@
   }
   function cellMarkSvg(it) {
     const i = it.cells[0], [x, y] = tl(i), [cx, cy] = ctr(i);
+    if (T[it.type].custom) return customCellSvg(x, y, T[it.type].def.style);
     if (it.type === 'odd') return `<circle cx="${cx}" cy="${cy}" r="${.36 * S}" fill="#d2d2d2"/>`;
     if (it.type === 'even') return `<rect x="${x + .14 * S}" y="${y + .14 * S}" width="${.72 * S}" height="${.72 * S}" fill="#d2d2d2"/>`;
     const col = it.type === 'min' ? '#7fb0ff' : '#ff8a8a', k = .1 * S, o = it.type === 'min' ? 1 : -1;
@@ -247,6 +276,46 @@
     const tri = (px, py, dx, dy) => { const ex = px + dx * k * o, ey = py + dy * k * o; return `M${f(px - dy * k)} ${f(py - dx * k)}L${f(ex)} ${f(ey)}L${f(px + dy * k)} ${f(py + dx * k)}`; };
     s += `<path d="${tri(cx, y + .12 * S, 0, 1)}${tri(cx, y + S - .12 * S, 0, -1)}${tri(x + .12 * S, cy, 1, 0)}${tri(x + S - .12 * S, cy, -1, 0)}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
     return s;
+  }
+  // ---------- drawing custom constraints (from their stored style) ----------
+  const CW = { thin: .1, medium: .22, thick: .3 };
+  function clueLabel(cell, text) {
+    const [x, y] = tl(cell);
+    return `<rect x="${x + 2}" y="${y + 2}" width="${8 + text.length * .13 * S}" height="${.27 * S}" fill="#fffdf8"/>` +
+      `<text x="${x + 5}" y="${y + .24 * S}" font-size="${.21 * S}" class="clue">${esc(text)}</text>`;
+  }
+  function customLineSvg(it, st) {
+    const col = st.color, w = CW[st.width] * S, pts = it.cells.map(ctr);
+    const d = 'M' + pts.map(p => f(p[0]) + ' ' + f(p[1])).join('L');
+    let s = '';
+    if (st.ends === 'bulb') s += `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="${.36 * S}" fill="${col}"/>`;
+    s += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity=".9" stroke-width="${f(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if (st.pattern === 'dashed') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${f(Math.min(.045 * S, w * .3))}" stroke-dasharray="${.1 * S} ${.075 * S}" stroke-linejoin="round"/>`;
+    if (st.pattern === 'dotted') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${f(Math.min(.07 * S, w * .45))}" stroke-dasharray="0 ${.16 * S}" stroke-linecap="round"/>`;
+    if (st.ends === 'circles') for (const p of [pts[0], pts[pts.length - 1]]) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${.38 * S}" fill="#fff" stroke="${col}" stroke-width="3"/>`;
+    if (it.value != null && it.value !== '') s += clueLabel(Math.min(...it.cells), String(it.value));
+    return s;
+  }
+  function customCageSvg(it, st) {
+    let s = '';
+    if (st.fill !== 'none') for (const c of it.cells) { const [x, y] = tl(c); s += `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${st.color}" fill-opacity="${st.fill === 'strong' ? .35 : .17}"/>`; }
+    if (st.border !== 'none') s += `<path d="${cagePath(it.cells, .07 * S)}" fill="none" stroke="${st.color}" stroke-width="1.4"${st.border === 'dashed' ? ' stroke-dasharray="5 3.5"' : ''}/>`;
+    if (it.value != null && it.value !== '') s += clueLabel(Math.min(...it.cells), st.prefix + it.value);
+    return s;
+  }
+  function customEdgeSvg(x, y, st) {
+    const col = st.color, r = .12 * S;
+    if (st.shape === 'dot') return `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}"/>`;
+    if (st.shape === 'ring') return `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${col}" stroke-width="1.8"/>`;
+    if (st.shape === 'square') return `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" fill="#fff" stroke="${col}" stroke-width="1.8"/>`;
+    return `<text x="${x}" y="${y + .12 * S}" font-size="${.34 * S}" text-anchor="middle" class="clue halo" style="fill:${col}">${esc(st.letter || '?')}</text>`;
+  }
+  function customCellSvg(x, y, st) {
+    const col = st.color, cx = x + S / 2, cy = y + S / 2;
+    if (st.shape === 'circle') return `<circle cx="${cx}" cy="${cy}" r="${.36 * S}" fill="${col}" fill-opacity=".45"/>`;
+    if (st.shape === 'square') return `<rect x="${x + .14 * S}" y="${y + .14 * S}" width="${.72 * S}" height="${.72 * S}" fill="${col}" fill-opacity=".45"/>`;
+    if (st.shape === 'diamond') return `<path d="M${cx} ${y + .1 * S}L${x + .9 * S} ${cy}L${cx} ${y + .9 * S}L${x + .1 * S} ${cy}Z" fill="${col}" fill-opacity=".45"/>`;
+    return `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${col}" fill-opacity=".28"/>`;
   }
   function itemSvg(it) {
     const k = T[it.type].kind;
@@ -286,7 +355,7 @@
     for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
     // shading items & cell marks below lines
     const items = P.items;
-    for (const it of items) if (it.type === 'extraregion' || it.type === 'odd' || it.type === 'even' || it.type === 'min' || it.type === 'max') o.push(itemSvg(it));
+    for (const it of items) if (it.type === 'extraregion' || T[it.type].kind === 'cell') o.push(itemSvg(it));
     // thin grid
     let d = '';
     for (let k = 1; k < N; k++) d += `M${MG + k * S} ${MG}V${MG + G}M${MG} ${MG + k * S}H${MG + G}`;
@@ -484,7 +553,7 @@
     const dr = st.drag; if (!dr) return;
     st.drag = null;
     if (dr.type === 'line') {
-      if (dr.path.length >= 2) { commit(); const it = { type: st.tool, cells: dr.path }; P.items.push(it); st.selItem = it; puzzleChanged(); }
+      if (dr.path.length >= 2) { commit(); const it = { type: st.tool, cells: dr.path }; if (T[st.tool].valued) it.value = null; P.items.push(it); st.selItem = it; puzzleChanged(); }
       else {
         const hits = itemsOfAt(st.tool, dr.path[0]);
         const k = hits.indexOf(st.selItem);
@@ -808,7 +877,37 @@
   $('chkConf').onchange = e => { st.showConf = e.target.checked; render(); };
 
   // ---------- panels ----------
+  function customIcon(d) {
+    const st = d.style, col = st.color;
+    let b = '';
+    if (d.kind === 'line') {
+      const w = { thin: 2, medium: 3.2, thick: 4.6 }[st.width], P0 = 'M5 18L11 9L19 13';
+      if (st.ends === 'bulb') b += `<circle cx="5" cy="18" r="4" fill="${col}"/>`;
+      b += `<path d="${P0}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      if (st.pattern === 'dashed') b += `<path d="${P0}" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="2 1.5"/>`;
+      if (st.pattern === 'dotted') b += `<path d="${P0}" fill="none" stroke="#fff" stroke-width="1.3" stroke-dasharray="0 3" stroke-linecap="round"/>`;
+      if (st.ends === 'circles') b += `<circle cx="5" cy="18" r="3.5" fill="#fff" stroke="${col}" stroke-width="1.6"/><circle cx="19" cy="13" r="3.5" fill="#fff" stroke="${col}" stroke-width="1.6"/>`;
+    } else if (d.kind === 'cage') {
+      if (st.fill !== 'none') b += `<rect x="3" y="3" width="18" height="18" fill="${col}" fill-opacity="${st.fill === 'strong' ? .45 : .25}"/>`;
+      if (st.border !== 'none') b += `<rect x="4" y="4" width="16" height="16" fill="none" stroke="${col}" stroke-width="1.3"${st.border === 'dashed' ? ' stroke-dasharray="3 2"' : ''}/>`;
+      if (d.valued) b += `<text x="6" y="11" font-size="7" font-weight="700" fill="#222">${esc(st.prefix)}N</text>`;
+    } else if (d.kind === 'edge') {
+      b = '<path d="M12 2v20" stroke="#bbb"/>';
+      if (st.shape === 'dot') b += `<circle cx="12" cy="12" r="5" fill="${col}"/>`;
+      else if (st.shape === 'ring') b += `<circle cx="12" cy="12" r="5" fill="#fff" stroke="${col}" stroke-width="1.6"/>`;
+      else if (st.shape === 'square') b += `<rect x="7" y="7" width="10" height="10" fill="#fff" stroke="${col}" stroke-width="1.6"/>`;
+      else b += `<text x="12" y="17" font-size="14" text-anchor="middle" font-weight="700" fill="${col}">${esc(st.letter || '?')}</text>`;
+    } else {
+      b = '<rect x="2.5" y="2.5" width="19" height="19" fill="none" stroke="#bbb"/>';
+      if (st.shape === 'circle') b += `<circle cx="12" cy="12" r="7.5" fill="${col}" fill-opacity=".55"/>`;
+      else if (st.shape === 'square') b += `<rect x="5" y="5" width="14" height="14" fill="${col}" fill-opacity=".55"/>`;
+      else if (st.shape === 'diamond') b += `<path d="M12 3.5L20.5 12L12 20.5L3.5 12Z" fill="${col}" fill-opacity=".55"/>`;
+      else b += `<rect x="3" y="3" width="18" height="18" fill="${col}" fill-opacity=".4"/>`;
+    }
+    return `<svg viewBox="0 0 24 24">${b}</svg>`;
+  }
   function icon(id) {
+    if (T[id] && T[id].custom) return customIcon(T[id].def);
     const t = tdef(id), k = t.kind, col = t.color || '#444';
     const w = id === 'arrow' ? 2 : Math.max(2, (LINE_W[id] || .2) * 14);
     let b = '';
@@ -820,11 +919,9 @@
       if (id === 'thermo' || id === 'slowthermo') b = `<circle cx="5" cy="18" r="4" fill="${col}"/>` + b;
       if (id === 'arrow') b = `<circle cx="5" cy="18" r="3.5" fill="none" stroke="${col}" stroke-width="2"/><path d="M8 14L11 9L19 13M15 10l4 3-4.5 1" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`;
       if (id === 'between') b += `<circle cx="5" cy="18" r="3.5" fill="#fff" stroke="${col}" stroke-width="1.6"/><circle cx="19" cy="13" r="3.5" fill="#fff" stroke="${col}" stroke-width="1.6"/>`;
-      if (id === 'hamming') b += '<path d="M5 18L11 9L19 13" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="2 1.5"/>';
     } else if (k === 'cage') {
       if (id === 'extraregion') b = '<rect x="3" y="3" width="18" height="18" fill="#8fb4ff" fill-opacity=".45"/>';
-      else b = (id === 'xor' ? '<rect x="3" y="3" width="18" height="18" fill="#6e6e6e" fill-opacity=".25"/>' : '') +
-        `<rect x="4" y="4" width="16" height="16" fill="none" stroke="#222" stroke-width="1.3" stroke-dasharray="3 2"/><text x="6" y="11" font-size="7" font-weight="700" fill="#222">${id === 'xor' ? '⊕' : '15'}</text>`;
+      else b = '<rect x="4" y="4" width="16" height="16" fill="none" stroke="#222" stroke-width="1.3" stroke-dasharray="3 2"/><text x="6" y="11" font-size="7" font-weight="700" fill="#222">15</text>';
     } else if (id === 'kropkiW') b = '<circle cx="12" cy="12" r="5" fill="#fff" stroke="#222" stroke-width="1.6"/>';
     else if (id === 'kropkiB') b = '<circle cx="12" cy="12" r="5" fill="#222"/>';
     else if (id === 'xvX' || id === 'xvV') b = `<text x="12" y="17" font-size="15" text-anchor="middle" font-weight="700" fill="#222">${id === 'xvX' ? 'X' : 'V'}</text>`;
@@ -841,18 +938,32 @@
     }
     return `<svg viewBox="0 0 24 24">${b}</svg>`;
   }
+  function selectTool(id) {
+    st.tool = id; st.selItem = null;
+    if (tdef(id).kind !== 'select') st.sel.clear();
+    document.querySelectorAll('.tool').forEach(x => x.classList.toggle('on', x.dataset.tool === id));
+    save(); updatePanels(); render();
+  }
   function buildTools() {
     const box = $('tools'); box.innerHTML = '';
-    for (const [name, ids] of TOOL_GROUPS) {
+    const groups = TOOL_GROUPS.slice(0, 1).concat([['Custom', (P.custom || []).map(d => d.id), true]], TOOL_GROUPS.slice(1));
+    for (const [name, ids, custom] of groups) {
       const g = document.createElement('div'); g.className = 'tgroup';
       g.innerHTML = `<h4>${name}</h4><div class="tgrid"></div>`;
+      const grid = g.querySelector('.tgrid');
       for (const id of ids) {
+        if (!tdef(id)) continue;
         const b = document.createElement('button');
-        b.className = 'tool' + (id === st.tool ? ' on' : ''); b.dataset.tool = id;
-        b.innerHTML = icon(id) + `<span>${tdef(id).label}</span>`;
-        b.title = T[id] ? T[id].rule : tdef(id).label;
-        b.onclick = () => { st.tool = id; st.selItem = null; if (tdef(id).kind !== 'select') st.sel.clear(); document.querySelectorAll('.tool').forEach(x => x.classList.toggle('on', x.dataset.tool === id)); save(); updatePanels(); render(); };
-        g.querySelector('.tgrid').appendChild(b);
+        b.className = 'tool' + (id === st.tool ? ' on' : '') + (T[id] && T[id].error ? ' broken' : ''); b.dataset.tool = id;
+        b.innerHTML = icon(id) + `<span>${esc(tdef(id).label)}</span>`;
+        b.title = T[id] ? (T[id].error ? 'Formula error: ' + T[id].error : T[id].rule) : tdef(id).label;
+        b.onclick = () => selectTool(id);
+        grid.appendChild(b);
+      }
+      if (custom) {
+        const mk = (label, title, fn) => { const b = document.createElement('button'); b.className = 'tool ctool'; b.textContent = label; b.title = title; b.onclick = fn; grid.appendChild(b); };
+        mk('+ New…', 'Create your own constraint with a formula', () => openBuilder());
+        mk('Library…', 'Add a constraint from your library or the examples', openLibrary);
       }
       box.appendChild(g);
     }
@@ -906,7 +1017,7 @@
       let val = '';
       if (t.valued) val = it.type === 'quad'
         ? `<input id="ipVal" value="${(it.values || []).join('')}" placeholder="digits">`
-        : `<input id="ipVal" type="number" min="0" max="999" value="${it.value == null ? '' : it.value}" placeholder="${it.type === 'xor' ? '0' : 'clue'}">`;
+        : `<input id="ipVal" type="number" min="0" max="999" value="${it.value == null ? '' : it.value}" placeholder="${t.custom && t.def.dflt != null ? t.def.dflt : 'clue'}">`;
       const cycle = st.tool === 'pick' && st.pickHits > 1 ? `<p class="muted" style="margin-top:6px">${st.pickHits} objects here: click again for the next one.</p>` : '';
       ip.innerHTML = `<h3>Selected: ${esc(t.label)}</h3><div class="row">${val}<button id="ipDel">Delete</button></div>${cycle}`;
       ip.hidden = false;
@@ -921,6 +1032,177 @@
     } else ip.hidden = true;
     updateUndo();
   }
+
+  // ---------- custom constraints: builder & library ----------
+  const KIND_LABELS = { line: 'Line', cage: 'Cage', edge: 'Dot between two cells', cell: 'Cell mark' };
+  const STYLE_LABELS = { width: 'Thickness', pattern: 'Pattern', ends: 'Ends', border: 'Border', fill: 'Fill', shape: 'Shape' };
+  const OPTION_LABELS = { medium: 'Medium', thin: 'Thin', thick: 'Thick', solid: 'Solid', dashed: 'Dashed centre', dotted: 'Dotted centre',
+    none: 'None', bulb: 'Bulb at the start', circles: 'Circles at both ends', light: 'Light tint', strong: 'Strong tint',
+    dot: 'Filled dot', ring: 'Hollow dot', square: 'Square', letter: 'Letter', circle: 'Circle', diamond: 'Diamond', tint: 'Shade the cell' };
+  const DEFAULT_COLORS = { line: '#e0802a', cage: '#333333', edge: '#2a6fdb', cell: '#9b59b6' };
+  const PLACEHOLDER = { adjacent: 'abs(a - b) >= 3', allpairs: 'a + b != 10', pair: 'a + b == 7', neighbours: 'a > b', cell: 'd % 3 == 0', group: 'sum % 5 == 0' };
+  const FUNC_HELP = 'abs(x), min(x, …), max(x, …), popcount(x), prime(x), if(cond, x, y)';
+  const FORMULA_HELP = `<div class="fhelp">
+    <p>Write a condition that is true when the digits are allowed.</p>
+    <p><b>Maths</b> <code>+ - * /</code>, <code>//</code> whole division, <code>%</code> remainder, <code>**</code> power, brackets.<br>
+    <b>Compare</b> <code>== != &lt; &lt;= &gt; &gt;=</code>, also chained: <code>1 &lt;= d &lt;= 3</code>.<br>
+    <b>Logic</b> <code>and or not</code> (or <code>&amp;&amp; || !</code>).<br>
+    <b>Binary</b> <code>^</code> XOR, <code>&amp;</code> AND, <code>|</code> OR, on digits written in binary (1 = 0001 … 9 = 1001).<br>
+    <b>Functions</b> <code>abs(x)</code>, <code>min(x, y, …)</code>, <code>max(…)</code>, <code>popcount(x)</code> (how many binary 1s), <code>prime(x)</code>, <code>if(cond, x, y)</code>.
+    When the rule looks at all the digits together, also <code>count(v)</code> (how many cells hold v) and <code>at(k)</code> (the k-th digit).</p>
+    <p><b>Examples</b><br>
+    <code>abs(a - b) &gt;= 5</code> neighbours on a line differ by at least 5<br>
+    <code>a + b == 10</code> a dot whose two digits sum to 10<br>
+    <code>popcount(a ^ b) == 1</code> Hamming line<br>
+    <code>max - min == len - 1</code> renban (tick “Digits can't repeat”)<br>
+    <code>sum == N</code> a cage that sums to its clue<br>
+    <code>d % 2 == 0</code> an even cell<br>
+    <code>a &lt; b</code> a minimum cell (marked cell and each neighbour)</p></div>`;
+  const nameKind = scope => scope === 'cell' ? 'cell' : scope === 'group' ? 'group' : 'pair';
+  const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const blankDraft = kind => Object.assign(SV.cleanCustom({ id: newId(), kind, style: { color: DEFAULT_COLORS[kind] } }), { label: '' });
+  let draft = null;
+
+  function openBuilder() {
+    $('dlgLib').close();
+    draft = blankDraft('line');
+    renderBuilder(); $('dlgCustom').showModal(); $('cfLabel').focus();
+  }
+  function renderBuilder() {
+    const d = draft, canClue = d.kind === 'line' || d.kind === 'cage';
+    const opts = (arr, cur, lab) => arr.map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(lab[v])}</option>`).join('');
+    const styleRows = Object.entries(SV.CUSTOM_STYLE_OPTIONS[d.kind]).map(([key, arr]) =>
+      `<label>${STYLE_LABELS[key]}<select data-s="${key}">${opts(arr, d.style[key], OPTION_LABELS)}</select></label>`).join('') +
+      (d.kind === 'cage' ? `<label>Clue prefix<input data-s="prefix" maxlength="3" value="${esc(d.style.prefix)}" placeholder="optional, e.g. ⊕"></label>` : '') +
+      (d.kind === 'edge' && d.style.shape === 'letter' ? `<label>Letter<input data-s="letter" maxlength="2" value="${esc(d.style.letter)}"></label>` : '');
+    $('customForm').innerHTML = `
+      <h3>New custom constraint</h3>
+      <div class="cform">
+        <label>Name<input id="cfLabel" data-f="label" maxlength="40" value="${esc(d.label)}" placeholder="e.g. Fives line" autocomplete="off"></label>
+        <label>Shape<select data-f="kind">${opts(Object.keys(SV.CUSTOM_SCOPES), d.kind, KIND_LABELS)}</select></label>
+        <label class="span">The rule looks at<select data-f="scope">${opts(SV.CUSTOM_SCOPES[d.kind], d.scope, SV.SCOPE_LABELS)}</select></label>
+        <label class="span">Formula: true when the digits are allowed<input id="cfFormula" data-f="formula" class="mono" maxlength="300" value="${esc(d.formula)}" placeholder="${PLACEHOLDER[d.scope]}" autocomplete="off" spellcheck="false"></label>
+        <div class="span muted" id="cfNames"></div>
+        <div class="span" id="cfCheck"></div>
+        ${canClue ? `<label class="chk span"><input type="checkbox" data-f="unique"${d.unique ? ' checked' : ''}> Digits can't repeat</label>
+        <label class="chk"><input type="checkbox" data-f="valued"${d.valued ? ' checked' : ''}> Takes a clue <b>N</b></label>
+        ${d.valued ? `<label>With no clue, N =<input data-f="dflt" type="number" value="${d.dflt == null ? '' : d.dflt}" placeholder="empty: skip the formula"></label>` : '<span></span>'}` : ''}
+        <h4 class="span">Look</h4>
+        <label>Colour<input type="color" data-s="color" value="${d.style.color}"></label>
+        ${styleRows}
+        <div class="span cpreview"><span id="cfIcon"></span><span class="muted">Tool icon preview</span></div>
+        <label class="span">Rule text for solvers<textarea data-f="rule" rows="3" maxlength="600" placeholder="Leave empty to use “Name: formula”.">${esc(d.rule)}</textarea></label>
+        <details class="span"><summary>Formula help</summary>${FORMULA_HELP}</details>
+      </div>
+      <label class="chk"><input type="checkbox" id="cfLib" checked> Also save to my library</label>
+      <div class="row end"><button value="cancel">Cancel</button><button type="button" id="cfOk" class="accent">Add to puzzle</button></div>`;
+    $('customForm').querySelectorAll('[data-f],[data-s]').forEach(el =>
+      el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', builderInput));
+    $('cfOk').onclick = builderSave;
+    refreshBuilder();
+  }
+  function builderInput(e) {
+    const el = e.target, f = el.dataset.f, k = el.dataset.s;
+    if (k) draft.style[k] = el.value;
+    else draft[f] = el.type === 'checkbox' ? el.checked : el.value;
+    if (f === 'kind') {
+      const { label, formula, rule } = draft;
+      draft = Object.assign(blankDraft(el.value), { label, formula, rule });
+    }
+    // these change which fields the form shows
+    if (f === 'kind' || f === 'scope' || f === 'valued' || k === 'shape') { renderBuilder(); return; }
+    refreshBuilder();
+  }
+  // Live feedback: names you can use, whether the formula parses, and what it allows.
+  function builderCheck() {
+    const d = draft, nk = nameKind(d.scope), D = P.digits;
+    const names = Object.entries(SV.FORMULA_NAMES[nk]).filter(([n]) => n !== 'N' || d.valued);
+    $('cfNames').innerHTML = 'You can use ' + names.map(([n, what]) => `<code>${n}</code> ${esc(what)}`).join(', ') +
+      `; functions ${esc(FUNC_HELP)}${nk === 'group' ? ', count(v), at(k)' : ''}.`;
+    if (!d.formula.trim()) {
+      if (d.unique) return { ok: true, html: '<span class="muted">No formula: only “digits can\'t repeat” applies.</span>' };
+      return { ok: false, html: `<span class="muted">Write a formula${d.kind === 'line' || d.kind === 'cage' ? ' (or tick “Digits can\'t repeat”)' : ''}.</span>` };
+    }
+    let c;
+    try { c = SV.compileFormula(d.formula, d.scope); } catch (e) { return { ok: false, html: `<span class="bad">✗ ${esc(e.message)}</span>` }; }
+    const N = d.dflt === '' || d.dflt == null || !Number.isFinite(+d.dflt) ? 0 : Math.round(+d.dflt);
+    const withN = c.uses.has('N') ? ` with N = ${N}` : '';
+    const list = (arr, max) => `<span class="mono">${arr.slice(0, max).join('  ')}${arr.length > max ? '  …' : ''}</span>`;
+    if (nk === 'pair') {
+      const okp = [];
+      for (let a = 1; a <= D; a++) for (let b = 1; b <= D; b++) if (c.fn({ a, b, N })) okp.push(a + '-' + b);
+      if (!okp.length) return { ok: true, html: `<span class="bad">No pair of digits satisfies this${withN}.</span>` };
+      return { ok: true, html: `<span class="ok">✓</span> ${okp.length} of ${D * D} (a, b) pairs allowed${withN}: ${list(okp, 36)}` };
+    }
+    if (nk === 'cell') {
+      const okd = [];
+      for (let v = 1; v <= D; v++) if (c.fn({ d: v, i: 1, len: 1, N })) okd.push(v);
+      if (!okd.length) return { ok: true, html: `<span class="bad">No digit satisfies this${withN}.</span>` };
+      return { ok: true, html: `<span class="ok">✓</span> Allowed digits${withN}${c.uses.has('i') || c.uses.has('len') ? ' (for the first cell)' : ''}: ${list(okd, 9)}` };
+    }
+    // group: show sample 3-cell combinations
+    const okg = []; let total = 0;
+    for (let a = 1; a <= D; a++) for (let b = 1; b <= D; b++) for (let e = 1; e <= D; e++) {
+      const v = [a, b, e];
+      if (d.unique && (a === b || a === e || b === e)) continue;
+      if (d.unique && !(a < b && b < e)) continue;   // with no repeats, list each set once
+      total++;
+      if (c.fn(SV.groupContext(v, N))) okg.push(v.join(''));
+    }
+    return { ok: true, html: `<span class="ok">✓</span> For example, with 3 cells ${okg.length} of ${total} ${d.unique ? 'digit sets' : 'combinations'} are allowed${withN}` + (okg.length ? `: ${list(okg, 20)}` : '.') };
+  }
+  function refreshBuilder() {
+    const r = builderCheck();
+    $('cfCheck').innerHTML = r.html;
+    $('cfOk').disabled = !r.ok;
+    $('cfIcon').innerHTML = customIcon(SV.cleanCustom(Object.assign({}, draft, { label: 'x' })));
+    $('cfLabel').classList.remove('err');
+  }
+  function builderSave() {
+    if (!draft.label.trim()) { $('cfLabel').classList.add('err'); $('cfLabel').focus(); return; }
+    if (!builderCheck().ok) return;
+    const def = SV.cleanCustom(draft);
+    if (!def) return;
+    if ($('cfLib').checked) libSave(def);
+    $('dlgCustom').close();
+    addCustomToPuzzle(def);
+  }
+
+  function libLoad() {
+    try { const a = JSON.parse(localStorage.getItem(LIB_STORE) || '[]'); return Array.isArray(a) ? a.map(SV.cleanCustom).filter(Boolean) : []; }
+    catch (e) { return []; }
+  }
+  function libStore(list) {
+    try { localStorage.setItem(LIB_STORE, JSON.stringify(list)); }
+    catch (e) { out('Couldn\'t save to your library: browser storage is unavailable.'); }
+  }
+  function libSave(def) { libStore(libLoad().filter(x => x.id !== def.id).concat([def])); }
+  function addCustomToPuzzle(def) {
+    if (st.mode !== 'set') setMode('set');
+    if (!P.custom.some(x => x.id === def.id)) { commit(); P.custom.push(JSON.parse(JSON.stringify(def))); puzzleChanged(); }
+    selectTool(def.id);
+  }
+  function openLibrary() { renderLibrary(); $('dlgLib').showModal(); }
+  function renderLibrary() {
+    const mine = libLoad(), examples = SV.CUSTOM_EXAMPLES.map(SV.cleanCustom);
+    const row = (d, removable) => {
+      const inPuzzle = P.custom.some(x => x.id === d.id);
+      return `<div class="librow"><span class="libicon">${customIcon(d)}</span>
+        <div class="libtxt"><b>${esc(d.label)}</b><span class="muted">${esc(KIND_LABELS[d.kind])} · <span class="mono">${esc(d.formula || 'digits don\'t repeat')}</span></span></div>
+        <button type="button" data-add="${esc(d.id)}"${inPuzzle ? ' disabled' : ''}>${inPuzzle ? 'In puzzle' : 'Add'}</button>
+        ${removable ? `<button type="button" data-del="${esc(d.id)}" title="Remove from my library">✕</button>` : ''}</div>`;
+    };
+    const box = $('libList');
+    box.innerHTML = `<h4>My constraints</h4>` +
+      (mine.length ? mine.map(d => row(d, true)).join('') : '<p class="muted">Nothing yet. Constraints you create are saved here.</p>') +
+      `<h4>Examples</h4>` + examples.map(d => row(d, false)).join('');
+    box.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+      const def = mine.concat(examples).find(x => x.id === b.dataset.add);
+      if (def) { addCustomToPuzzle(def); renderLibrary(); }
+    });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { libStore(mine.filter(x => x.id !== b.dataset.del)); renderLibrary(); });
+  }
+  $('libNew').onclick = () => openBuilder();
 
   // ---------- header actions ----------
   function setMode(m) {

@@ -123,3 +123,28 @@ dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px;
 }
 .seg.entry { display: flex; width: 100%; }
 .seg.entry button { flex: 1; padding: 5px 2px; }
+
+/* custom constraints */
+.tool.ctool { justify-content: center; border-style: dashed; color: var(--muted); }
+.tool.ctool:hover { color: var(--ink); }
+.tool.broken span { text-decoration: underline wavy #c62828; }
+dialog.wide { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+dialog h4 { margin: 6px 0 0; font-size: 12px; color: var(--muted); font-weight: 650; }
+dialog label.chk { flex-direction: row; }
+.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.cform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 10px; }
+.cform .span { grid-column: 1 / -1; }
+.cform input.err { border-color: #c62828; }
+#cfNames, #cfCheck { font-size: 12.5px; line-height: 1.45; }
+#cfNames code, .fhelp code { font-family: ui-monospace, Consolas, monospace; background: #f1ede4; border-radius: 3px; padding: 0 3px; }
+#cfCheck .ok { color: #1f8a4c; font-weight: 600; } #cfCheck .bad { color: #c62828; }
+.cpreview { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.cpreview svg, .libicon svg { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 5px; background: #fff; display: block; }
+.fhelp { font-size: 12.5px; line-height: 1.5; }
+.fhelp p { margin: 6px 0; }
+details summary { cursor: pointer; font-size: 13px; }
+.liblist { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.librow { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: #fff; }
+.libtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.libtxt .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .cform { grid-template-columns: 1fr; } }
