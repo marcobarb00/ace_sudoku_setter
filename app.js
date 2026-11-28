@@ -48,6 +48,8 @@
   const digitAt = i => P.givens[i] || (st.mode === 'solve' ? st.sol.values[i] : 0);
   const tdef = id => T[id] || BASIC[id];
   const toolKind = () => tdef(st.tool).kind;
+  // little killers and custom outside clues that read a diagonal: they carry a direction (it.d)
+  const isDiagClue = type => type === 'littlekiller' || !!(T[type] && T[type].custom && T[type].def.scope === 'diagonal');
 
   // ---------- persistence ----------
   function save() {
@@ -72,13 +74,14 @@
   }
   // Keeps only the fields each kind of item uses, as numbers: puzzles from links and files are untrusted.
   function cleanItem(it, NN) {
-    if (!it || typeof it !== 'object' || !T[it.type]) return null;
+    if (!it || typeof it !== 'object' || !T[it.type] || T[it.type].kind === 'global') return null;
     const k = T[it.type].kind, int = v => Number.isFinite(+v) ? Math.round(+v) : null;
     const out = { type: it.type };
     if (k === 'vertex') { out.v = (it.v || []).slice(0, 2).map(int); out.values = (it.values || []).map(int).filter(v => v >= 1 && v <= 9).slice(0, 4); return out.v.length === 2 && !out.v.includes(null) ? out : null; }
     if (k === 'outside') {
       out.o = (it.o || []).slice(0, 2).map(int); if (out.o.length !== 2 || out.o.includes(null)) return null;
-      if (it.d) out.d = it.d.slice(0, 2).map(int);
+      if (Array.isArray(it.d)) out.d = it.d.slice(0, 2).map(int);
+      if (isDiagClue(it.type) && !(out.d && out.d.length === 2 && out.d.every(v => v === 1 || v === -1))) return null;
     } else {
       out.cells = (Array.isArray(it.cells) ? it.cells : []).map(int).filter(c => c !== null && c >= 0 && c < NN);
       if (!out.cells.length) return null;
@@ -107,7 +110,7 @@
     SV.setCustom(P.custom);
     if (!tdef(st.tool)) st.tool = 'pick';
     const sig = JSON.stringify(P.custom);
-    if (sig !== customSig) { customSig = sig; buildTools(); }
+    if (sig !== customSig) { customSig = sig; buildTools(); buildGlobals(); }
     model = null; st.overlay = null; st.logic = null; st.hint = null; st.wrong.clear();
     if (st.sol.values.length !== NC()) st.sol = blankSol();
     if (st.selItem && !P.items.includes(st.selItem)) st.selItem = null;
@@ -252,12 +255,18 @@
   function outsideSvg(it) {
     const [r, c] = it.o, [x, y] = outCtr(r, c), v = it.value == null ? '' : String(it.value);
     let s = '';
-    if (it.type === 'littlekiller') {
+    const cu = T[it.type].custom ? T[it.type].def.style : null, col = cu ? cu.color : '#222';
+    if (cu && !isDiagClue(it.type)) {
+      if (cu.frame === 'square') s += `<rect x="${x - .26 * S}" y="${y - .26 * S}" width="${.52 * S}" height="${.52 * S}" rx="4" fill="none" stroke="${col}" stroke-width="1.5"/>`;
+      if (cu.frame === 'circle') s += `<circle cx="${x}" cy="${y}" r="${.28 * S}" fill="none" stroke="${col}" stroke-width="1.5"/>`;
+      return s + `<text x="${x}" y="${y + .13 * S}" font-size="${(v.length > 2 ? .28 : .36) * S}" text-anchor="middle" class="clue" style="fill:${col}">${esc(v || '?')}</text>`;
+    }
+    if (isDiagClue(it.type)) {
       const [dr, dc] = it.d;
       const ax = x + dc * .12 * S, ay = y + dr * .12 * S, bx = x + dc * .42 * S, by = y + dr * .42 * S;
       const a = Math.atan2(by - ay, bx - ax), h = .12 * S;
-      s += `<path d="M${f(ax)} ${f(ay)}L${f(bx)} ${f(by)}M${f(bx - h * Math.cos(a - .6))} ${f(by - h * Math.sin(a - .6))}L${f(bx)} ${f(by)}L${f(bx - h * Math.cos(a + .6))} ${f(by - h * Math.sin(a + .6))}" stroke="#222" stroke-width="2" fill="none" stroke-linecap="round"/>`;
-      s += `<text x="${x - dc * .14 * S}" y="${y - dr * .14 * S + .12 * S}" font-size="${.32 * S}" text-anchor="middle" class="clue">${esc(v || '?')}</text>`;
+      s += `<path d="M${f(ax)} ${f(ay)}L${f(bx)} ${f(by)}M${f(bx - h * Math.cos(a - .6))} ${f(by - h * Math.sin(a - .6))}L${f(bx)} ${f(by)}L${f(bx - h * Math.cos(a + .6))} ${f(by - h * Math.sin(a + .6))}" stroke="${col}" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+      s += `<text x="${x - dc * .14 * S}" y="${y - dr * .14 * S + .12 * S}" font-size="${.32 * S}" text-anchor="middle" class="clue"${cu ? ` style="fill:${col}"` : ''}>${esc(v || '?')}</text>`;
       return s;
     }
     if (it.type === 'skyscraper') s += `<rect x="${x - .26 * S}" y="${y - .26 * S}" width="${.52 * S}" height="${.52 * S}" rx="4" fill="none" stroke="#222" stroke-width="1.5"/>`;
@@ -646,7 +655,7 @@
     const corner = (r < 0 || r >= N) && (c < 0 || c >= N);
     const ex = P.items.find(it => it.type === st.tool && it.o[0] === r && it.o[1] === c);
     if (remove) { if (ex) { commit(); P.items = P.items.filter(it => it !== ex); puzzleChanged(); } return; }
-    if (st.tool === 'littlekiller') {
+    if (isDiagClue(st.tool)) {
       const dirs = [[1, 1], [1, -1], [-1, -1], [-1, 1]].filter(([dr, dc]) => { const a = r + dr, b = c + dc; return a >= 0 && b >= 0 && a < N && b < N; });
       if (!dirs.length) return;
       commit();
@@ -699,7 +708,7 @@
         commit();
         const nv = (it.value || 0) * 10 + digit;
         it.value = nv > 999 ? digit : nv;
-        if (it.value === 0 && it.type !== 'sandwich' && it.type !== 'littlekiller') it.value = null;
+        if (it.value === 0 && it.type !== 'sandwich' && it.type !== 'littlekiller' && !t.custom) it.value = null;
         puzzleChanged();
       } else if (k === 'Backspace') {
         e.preventDefault(); commit();
@@ -897,6 +906,16 @@
       else if (st.shape === 'ring') b += `<circle cx="12" cy="12" r="5" fill="#fff" stroke="${col}" stroke-width="1.6"/>`;
       else if (st.shape === 'square') b += `<rect x="7" y="7" width="10" height="10" fill="#fff" stroke="${col}" stroke-width="1.6"/>`;
       else b += `<text x="12" y="17" font-size="14" text-anchor="middle" font-weight="700" fill="${col}">${esc(st.letter || '?')}</text>`;
+    } else if (d.kind === 'outside') {
+      b = '<rect x="9" y="9" width="12" height="12" fill="none" stroke="#bbb"/>';
+      if (d.scope === 'diagonal') b += `<text x="6" y="10" font-size="8" font-weight="700" text-anchor="middle" fill="${col}">N</text><path d="M7 7l5 5M12 12h-3.5M12 12V8.5" stroke="${col}" stroke-width="1.4" fill="none"/>`;
+      else {
+        if (st.frame === 'circle') b += `<circle cx="5" cy="15" r="4.2" fill="none" stroke="${col}"/>`;
+        if (st.frame === 'square') b += `<rect x="1" y="11" width="8" height="8" rx="1.5" fill="none" stroke="${col}"/>`;
+        b += `<text x="5" y="17.5" font-size="7" font-weight="700" text-anchor="middle" fill="${col}">N</text>`;
+      }
+    } else if (d.kind === 'global') {
+      b = '<path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18" fill="none" stroke="#999" stroke-width="1.2"/><path d="M5 5l14 14" stroke="#555" stroke-width="1.6"/>';
     } else {
       b = '<rect x="2.5" y="2.5" width="19" height="19" fill="none" stroke="#bbb"/>';
       if (st.shape === 'circle') b += `<circle cx="12" cy="12" r="7.5" fill="${col}" fill-opacity=".55"/>`;
@@ -946,7 +965,7 @@
   }
   function buildTools() {
     const box = $('tools'); box.innerHTML = '';
-    const groups = TOOL_GROUPS.slice(0, 1).concat([['Custom', (P.custom || []).map(d => d.id), true]], TOOL_GROUPS.slice(1));
+    const groups = TOOL_GROUPS.slice(0, 1).concat([['Custom', (P.custom || []).filter(d => d.kind !== 'global').map(d => d.id), true]], TOOL_GROUPS.slice(1));
     for (const [name, ids, custom] of groups) {
       const g = document.createElement('div'); g.className = 'tgroup';
       g.innerHTML = `<h4>${name}</h4><div class="tgrid"></div>`;
@@ -971,13 +990,31 @@
   }
   function buildGlobals() {
     const box = $('globals'); box.innerHTML = '';
+    const toggle = (l, key) => {
+      const inp = l.querySelector('input');
+      inp.onchange = () => { commit(); if (inp.checked) P.global[key] = true; else delete P.global[key]; puzzleChanged(); };
+    };
     for (const [key, label, rule] of SV.GLOBALS) {
       const l = document.createElement('label'); l.className = 'chk'; l.title = rule;
       l.innerHTML = `<input type="checkbox" data-g="${key}"> ${label}`;
-      const inp = l.querySelector('input');
-      inp.onchange = () => { commit(); if (inp.checked) P.global[key] = true; else delete P.global[key]; puzzleChanged(); };
-      box.appendChild(l);
+      toggle(l, key); box.appendChild(l);
     }
+    // the puzzle's custom whole-grid rules, each with edit and delete
+    for (const d of (P.custom || []).filter(x => x.kind === 'global')) {
+      const row = document.createElement('div'); row.className = 'cglobal';
+      const t = T[d.id], tip = t && t.error ? 'Formula error: ' + t.error : t ? t.rule : '';
+      row.innerHTML = `<label class="chk${t && t.error ? ' broken' : ''}" title="${esc(tip)}"><input type="checkbox" data-g="${esc(d.id)}"> <span>${esc(d.label)}</span></label>` +
+        '<button type="button" class="mini" title="Edit this rule">✎</button><button type="button" class="mini" title="Delete this rule">✕</button>';
+      toggle(row.querySelector('label'), d.id);
+      const [be, bd] = row.querySelectorAll('button');
+      be.onclick = () => openBuilder(d, true);
+      bd.onclick = () => deleteCustomType(d.id);
+      box.appendChild(row);
+    }
+    const add = document.createElement('button'); add.type = 'button'; add.className = 'mini addrule'; add.textContent = '+ Custom rule…';
+    add.title = 'Make your own rule for the whole grid with a formula';
+    add.onclick = () => openBuilder(blankDraft('global'));
+    box.appendChild(add);
   }
   function buildNumpad() {
     const box = $('numpad'); box.innerHTML = '';
@@ -1008,7 +1045,7 @@
     if (set) {
       const kind = toolKind(), t = tdef(st.tool);
       let h = st.tool === 'region' ? HELP.region : HELP[kind];
-      if (st.tool === 'littlekiller') h += ' Click it again to rotate the arrow.';
+      if (isDiagClue(st.tool)) h += ' Click it again to rotate the arrow.';
       th.innerHTML = `<h3>${esc(t.label)}</h3><p>${h}</p>` + (T[st.tool] ? `<p class="muted" style="margin-top:6px">${esc(T[st.tool].rule)}</p>` : '');
       if (T[st.tool] && T[st.tool].custom) {
         const def = T[st.tool].def, inLib = libLoad().find(x => x.id === def.id);
@@ -1045,14 +1082,17 @@
   }
 
   // ---------- custom constraints: builder & library ----------
-  const KIND_LABELS = { line: 'Line', cage: 'Cage', edge: 'Dot between two cells', cell: 'Cell mark' };
-  const STYLE_LABELS = { width: 'Thickness', pattern: 'Pattern', ends: 'Ends', border: 'Border', fill: 'Fill', shape: 'Shape' };
+  const KIND_LABELS = { line: 'Line', cage: 'Cage', edge: 'Dot between two cells', cell: 'Cell mark', outside: 'Outside clue', global: 'Whole-grid rule' };
+  const STYLE_LABELS = { width: 'Thickness', pattern: 'Pattern', ends: 'Ends', border: 'Border', fill: 'Fill', shape: 'Shape', frame: 'Frame' };
   const OPTION_LABELS = { medium: 'Medium', thin: 'Thin', thick: 'Thick', solid: 'Solid', dashed: 'Dashed centre', dotted: 'Dotted centre',
     none: 'None', bulb: 'Bulb at the start', circles: 'Circles at both ends', light: 'Light tint', strong: 'Strong tint',
     dot: 'Filled dot', ring: 'Hollow dot', square: 'Square', letter: 'Letter', circle: 'Circle', diamond: 'Diamond', tint: 'Shade the cell' };
-  const DEFAULT_COLORS = { line: '#e0802a', cage: '#333333', edge: '#2a6fdb', cell: '#9b59b6' };
-  const PLACEHOLDER = { adjacent: 'abs(a - b) >= 3', allpairs: 'a + b != 10', pair: 'a + b == 7', neighbours: 'a > b', cell: 'd % 3 == 0', group: 'sum % 5 == 0' };
+  const DEFAULT_COLORS = { line: '#e0802a', cage: '#333333', edge: '#2a6fdb', cell: '#9b59b6', outside: '#222222', global: '#888888' };
+  const PLACEHOLDER = { adjacent: 'abs(a - b) >= 3', allpairs: 'a + b != 10', pair: 'a + b == 7', neighbours: 'a > b', cell: 'd % 3 == 0', group: 'sum % 5 == 0',
+    row: 'sumrange(1, first) == N', diagonal: 'sum == N', orthogonal: 'abs(a - b) != 1', 'diagonal-pairs': 'a != b', king: 'a != b', knight: 'a != b',
+    'every-cell': 'not (r == c and d == 5)', 'rows-columns': 'first + last != 10' };
   const FUNC_HELP = 'abs(x), min(x, …), max(x, …), popcount(x), prime(x), if(cond, x, y)';
+  const GROUP_FUNC_HELP = 'count(v), at(k), pos(v), sumrange(i, j)';
   const FORMULA_HELP = `<div class="fhelp">
     <p>Write a condition that is true when the digits are allowed.</p>
     <p><b>Maths</b> <code>+ - * /</code>, <code>//</code> whole division, <code>%</code> remainder, <code>**</code> power, brackets.<br>
@@ -1060,7 +1100,7 @@
     <b>Logic</b> <code>and or not</code> (or <code>&amp;&amp; || !</code>).<br>
     <b>Binary</b> <code>^</code> XOR, <code>&amp;</code> AND, <code>|</code> OR, on digits written in binary (1 = 0001 … 9 = 1001).<br>
     <b>Functions</b> <code>abs(x)</code>, <code>min(x, y, …)</code>, <code>max(…)</code>, <code>popcount(x)</code> (how many binary 1s), <code>prime(x)</code>, <code>if(cond, x, y)</code>.
-    When the rule looks at all the digits together, also <code>count(v)</code> (how many cells hold v) and <code>at(k)</code> (the k-th digit).</p>
+    When the rule looks at all the digits together, also <code>count(v)</code> (how many cells hold v), <code>at(k)</code> (the k-th digit), <code>pos(v)</code> (where v is, 1 = first, 0 = not there) and <code>sumrange(i, j)</code> (sum of the digits from position i to j).</p>
     <p><b>Examples</b><br>
     <code>abs(a - b) &gt;= 5</code> neighbours on a line differ by at least 5<br>
     <code>a + b == 10</code> a dot whose two digits sum to 10<br>
@@ -1068,8 +1108,11 @@
     <code>max - min == len - 1</code> renban (tick “Digits can't repeat”)<br>
     <code>sum == N</code> a cage that sums to its clue<br>
     <code>d % 2 == 0</code> an even cell<br>
-    <code>a &lt; b</code> a minimum cell (marked cell and each neighbour)</p></div>`;
-  const nameKind = scope => scope === 'cell' ? 'cell' : scope === 'group' ? 'group' : 'pair';
+    <code>a &lt; b</code> a minimum cell (marked cell and each neighbour)<br>
+    <code>sumrange(pos(1), pos(len)) - 1 - len == N</code> a sandwich clue (outside clue, row read from the clue)<br>
+    <code>seen == N</code> a skyscraper clue<br>
+    <code>a != b</code> anti-knight (whole-grid rule, knight's move pairs)</p></div>`;
+  const nameKind = scope => SV.SCOPE_NAMES[scope] || 'group';
   const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const blankDraft = kind => Object.assign(SV.cleanCustom({ id: newId(), kind, style: { color: DEFAULT_COLORS[kind] } }), { label: '' });
   let draft = null, editing = null;   // editing: id of the puzzle's type being edited, null for a new one
@@ -1087,6 +1130,7 @@
   function renderBuilder() {
     const d = draft, canClue = d.kind === 'line' || d.kind === 'cage';
     const used = editing ? usesOf(editing) : 0, inLib = libLoad().some(x => x.id === d.id);
+    const dfltField = `<label>With no clue, N =<input data-f="dflt" type="number" value="${d.dflt == null ? '' : d.dflt}" placeholder="empty: skip the formula"></label>`;
     const opts = (arr, cur, lab) => arr.map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(lab[v])}</option>`).join('');
     const styleRows = Object.entries(SV.CUSTOM_STYLE_OPTIONS[d.kind]).map(([key, arr]) =>
       `<label>${STYLE_LABELS[key]}<select data-s="${key}">${opts(arr, d.style[key], OPTION_LABELS)}</select></label>`).join('') +
@@ -1103,11 +1147,13 @@
         <div class="span" id="cfCheck"></div>
         ${canClue ? `<label class="chk span"><input type="checkbox" data-f="unique"${d.unique ? ' checked' : ''}> Digits can't repeat</label>
         <label class="chk"><input type="checkbox" data-f="valued"${d.valued ? ' checked' : ''}> Takes a clue <b>N</b></label>
-        ${d.valued ? `<label>With no clue, N =<input data-f="dflt" type="number" value="${d.dflt == null ? '' : d.dflt}" placeholder="empty: skip the formula"></label>` : '<span></span>'}` : ''}
+        ${d.valued ? dfltField : '<span></span>'}` : ''}
+        ${d.kind === 'outside' ? `<p class="span muted">Every outside clue has a number <b>N</b>; the digits are read starting from the clue.</p>${dfltField}<span></span>` : ''}
+        ${d.kind === 'global' ? `<p class="span muted">A whole-grid rule has nothing to draw. Once added, it appears under <b>Global rules</b>, where you can switch it on and off.</p>` : `
         <h4 class="span">Look</h4>
         <label>Colour<input type="color" data-s="color" value="${d.style.color}"></label>
         ${styleRows}
-        <div class="span cpreview"><span id="cfIcon"></span><span class="muted">Tool icon preview</span></div>
+        <div class="span cpreview"><span id="cfIcon"></span><span class="muted">Tool icon preview</span></div>`}
         <label class="span">Rule text for solvers<textarea data-f="rule" rows="3" maxlength="600" placeholder="Leave empty to use “Name: formula”.">${esc(d.rule)}</textarea></label>
         <details class="span"><summary>Formula help</summary>${FORMULA_HELP}</details>
       </div>
@@ -1135,7 +1181,7 @@
     const d = draft, nk = nameKind(d.scope), D = P.digits;
     const names = Object.entries(SV.FORMULA_NAMES[nk]).filter(([n]) => n !== 'N' || d.valued);
     $('cfNames').innerHTML = 'You can use ' + names.map(([n, what]) => `<code>${n}</code> ${esc(what)}`).join(', ') +
-      `; functions ${esc(FUNC_HELP)}${nk === 'group' ? ', count(v), at(k)' : ''}.`;
+      `; functions ${esc(FUNC_HELP)}${nk === 'group' ? ', ' + GROUP_FUNC_HELP : ''}.`;
     if (!d.formula.trim()) {
       if (d.unique) return { ok: true, html: '<span class="muted">No formula: only “digits can\'t repeat” applies.</span>' };
       return { ok: false, html: `<span class="muted">Write a formula${d.kind === 'line' || d.kind === 'cage' ? ' (or tick “Digits can\'t repeat”)' : ''}.</span>` };
@@ -1157,6 +1203,17 @@
       if (!okd.length) return { ok: true, html: `<span class="bad">No digit satisfies this${withN}.</span>` };
       return { ok: true, html: `<span class="ok">✓</span> Allowed digits${withN}${c.uses.has('i') || c.uses.has('len') ? ' (for the first cell)' : ''}: ${list(okd, 9)}` };
     }
+    if (nk === 'gcell') {
+      const n0 = P.size, regions = P.squish ? null : P.regions, parts = []; let empty = 0;
+      for (let i = 0; i < n0 * n0; i++) {
+        const ctx = { r: Math.floor(i / n0) + 1, c: i % n0 + 1, box: regions ? regions[i] + 1 : 0 }, okd = [];
+        for (let v = 1; v <= D; v++) { ctx.d = v; if (c.fn(ctx)) okd.push(v); }
+        if (!okd.length) empty++;
+        if ([0, n0 - 1, Math.floor(n0 * n0 / 2), n0 * n0 - 1].includes(i)) parts.push(`r${ctx.r}c${ctx.c}: ${list(okd, 9)}`);
+      }
+      return { ok: true, html: (empty ? `<span class="bad">${empty} cell${empty > 1 ? 's allow' : ' allows'} no digit at all.</span> ` : '<span class="ok">✓</span> ') + 'Allowed digits, e.g. ' + parts.join('; ') };
+    }
+    if (d.scope === 'row' || d.scope === 'diagonal' || d.scope === 'rows-columns') return { ok: true, html: sampleRows(c, d.scope) };
     // group: show sample 3-cell combinations
     const okg = []; let total = 0;
     for (let a = 1; a <= D; a++) for (let b = 1; b <= D; b++) for (let e = 1; e <= D; e++) {
@@ -1168,11 +1225,27 @@
     }
     return { ok: true, html: `<span class="ok">✓</span> For example, with 3 cells ${okg.length} of ${total} ${d.unique ? 'digit sets' : 'combinations'} are allowed${withN}` + (okg.length ? `: ${list(okg, 20)}` : '.') };
   }
+  // For rules that read a whole row/column (outside clues, whole-grid rules): try a few sample rows
+  // and say which clues N they give, so a setter can check e.g. a sandwich formula at a glance.
+  function sampleRows(c, scope) {
+    const D = P.digits, len = P.size, rows = [];
+    let seed = 7; const rnd = k => (seed = (seed * 1103515245 + 12345) % 2147483648) % k;
+    const perm = () => { const a = []; for (let v = 1; v <= D; v++) a.push(v); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, len); };
+    if (scope === 'diagonal') for (const k of [len, 5, 3]) { const a = []; for (let i = 0; i < k; i++) a.push(1 + rnd(D)); rows.push(a); }
+    else { rows.push(perm(), perm(), perm(), perm()); }
+    const ranges = ns => { const out = []; for (let i = 0; i < ns.length; i++) { let j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; out.push(j > i ? ns[i] + '–' + ns[j] : String(ns[i])); i = j; } return out.join(', '); };
+    const lines = rows.map(v => {
+      if (!c.uses.has('N')) return `<span class="mono">${v.join(' ')}</span> → ${c.fn(SV.groupContext(v, 0)) ? '<span class="ok">allowed</span>' : '<span class="bad">not allowed</span>'}`;
+      const ns = []; for (let N = 0; N <= 99; N++) if (c.fn(SV.groupContext(v, N))) ns.push(N);
+      return `<span class="mono">${v.join(' ')}</span> → ${ns.length ? 'N = ' + ranges(ns) : '<span class="bad">no clue fits</span>'}`;
+    });
+    return `<span class="ok">✓</span> ${scope === 'rows-columns' ? 'Sample rows:' : 'Sample digits, read from the clue:'}<br>${lines.join('<br>')}`;
+  }
   function refreshBuilder() {
     const r = builderCheck();
     $('cfCheck').innerHTML = r.html;
     $('cfOk').disabled = !r.ok;
-    $('cfIcon').innerHTML = customIcon(SV.cleanCustom(Object.assign({}, draft, { label: 'x' })));
+    if ($('cfIcon')) $('cfIcon').innerHTML = customIcon(SV.cleanCustom(Object.assign({}, draft, { label: 'x' })));
     $('cfLabel').classList.remove('err');
   }
   function builderSave() {
@@ -1185,17 +1258,18 @@
     const k = editing ? P.custom.findIndex(x => x.id === editing) : -1;
     if (k < 0) { addCustomToPuzzle(def); return; }
     if (JSON.stringify(P.custom[k]) !== JSON.stringify(def)) { commit(); P.custom[k] = def; puzzleChanged(); }
-    selectTool(def.id);
+    if (def.kind !== 'global') selectTool(def.id);
   }
   // Removes a custom type and every object drawn with it (one undo step brings both back).
   async function deleteCustomType(id) {
     const def = P.custom.find(x => x.id === id), used = usesOf(id);
     if (!def) return;
     const what = used ? ` and the ${used} object${used > 1 ? 's' : ''} drawn with it` : '';
-    if (!(await ask(`Delete the custom constraint “${def.label}”${what} from this puzzle?${libLoad().some(x => x.id === id) ? ' Your library keeps its copy.' : ''} You can undo this.`))) return;
+    if (!(await ask(`Delete the ${def.kind === 'global' ? 'whole-grid rule' : 'custom constraint'} “${def.label}”${what} from this puzzle?${libLoad().some(x => x.id === id) ? ' Your library keeps its copy.' : ''} You can undo this.`))) return;
     commit();
     P.items = P.items.filter(it => it.type !== id);
     P.custom = P.custom.filter(x => x.id !== id);
+    delete P.global[id];
     st.selItem = null;
     puzzleChanged();
   }
@@ -1211,8 +1285,14 @@
   function libSave(def) { libStore(libLoad().filter(x => x.id !== def.id).concat([def])); }
   function addCustomToPuzzle(def) {
     if (st.mode !== 'set') setMode('set');
-    if (!P.custom.some(x => x.id === def.id)) { commit(); P.custom.push(JSON.parse(JSON.stringify(def))); puzzleChanged(); }
-    selectTool(def.id);
+    const fresh = !P.custom.some(x => x.id === def.id);
+    if (fresh) {
+      commit(); P.custom.push(JSON.parse(JSON.stringify(def)));
+      if (def.kind === 'global') P.global[def.id] = true;   // a rule you add is meant to apply
+      puzzleChanged();
+    }
+    if (def.kind === 'global') out(`Whole-grid rule “${esc(def.label)}” is ${fresh ? 'on' : 'already in the puzzle'}: see Global rules.`);
+    else selectTool(def.id);
   }
   function openLibrary() { $('libMsg').innerHTML = ''; renderLibrary(); $('dlgLib').showModal(); }
   function renderLibrary() {
@@ -1307,7 +1387,9 @@
   // ---------- custom constraints: create with an AI ----------
   // Nothing is sent anywhere: the setter copies a prompt into any AI chat and pastes the answer back.
   const KIND_DESC = { line: 'a line drawn through a path of cells, which has a start and an end', cage: 'a set of cells inside an outline',
-    edge: 'a symbol on the border between two orthogonally neighbouring cells', cell: 'a mark inside one cell' };
+    edge: 'a symbol on the border between two orthogonally neighbouring cells', cell: 'a mark inside one cell',
+    outside: 'a number clue N written outside the grid, next to a row or column (or at a corner, with an arrow along a diagonal); the digits are read starting from the clue',
+    global: 'a rule for the whole grid, with nothing drawn; the setter switches it on for the puzzle' };
   const AI_EXAMPLES = [
     'A line where digits alternate between odd and even, and neighbouring digits differ by at least 3.',
     'A letter R on the border between two cells: one of the two digits is exactly three times the other.',
@@ -1348,10 +1430,28 @@
         rule: 'A digit in a grey circle is odd.', style: { color: '#9a9a9a', shape: 'circle' } } },
     { desc: 'A blue cell: its digit is smaller than each orthogonal neighbour.',
       def: { label: 'Minimum cell', kind: 'cell', scope: 'neighbours', formula: 'a < b',
-        rule: 'A digit in a blue cell is smaller than all its orthogonal neighbours.', style: { color: '#7fb0ff', shape: 'tint' } } }
+        rule: 'A digit in a blue cell is smaller than all its orthogonal neighbours.', style: { color: '#7fb0ff', shape: 'tint' } } },
+    { desc: 'A clue outside the grid gives the sum of the digits between the 1 and the 9 in that row or column.',
+      def: { label: 'Sandwich', kind: 'outside', scope: 'row', formula: 'sumrange(pos(1), pos(len)) - 1 - len == N',
+        rule: 'A clue outside the grid gives the sum of the digits sandwiched between the 1 and the 9 in that row or column.', style: { color: '#222222', frame: 'none' } } },
+    { desc: 'A boxed clue gives how many digits are seen from that side, where bigger digits hide smaller ones.',
+      def: { label: 'Skyscraper', kind: 'outside', scope: 'row', formula: 'seen == N',
+        rule: 'A boxed clue gives how many digits can be seen from that side; larger digits hide smaller ones behind them.', style: { color: '#222222', frame: 'square' } } },
+    { desc: 'A circled clue gives the sum of the first X digits from that side, where X is the first digit.',
+      def: { label: 'X-sum', kind: 'outside', scope: 'row', formula: 'sumrange(1, first) == N',
+        rule: 'A circled clue gives the sum of the first X digits from that side, where X is the first of them.', style: { color: '#222222', frame: 'circle' } } },
+    { desc: 'A clue with an arrow gives the sum of the digits along that diagonal.',
+      def: { label: 'Little killer', kind: 'outside', scope: 'diagonal', formula: 'sum == N',
+        rule: 'A clue with an arrow gives the sum of the digits along the diagonal it points along. Digits may repeat.', style: { color: '#222222' } } },
+    { desc: 'Cells a knight\'s move apart can\'t hold the same digit.',
+      def: { label: 'Anti-knight', kind: 'global', scope: 'knight', formula: 'a != b',
+        rule: 'Cells a knight\'s move apart cannot contain the same digit.' } },
+    { desc: 'Orthogonally neighbouring cells can\'t hold consecutive digits.',
+      def: { label: 'Non-consecutive', kind: 'global', scope: 'orthogonal', formula: 'abs(a - b) != 1',
+        rule: 'Orthogonally adjacent cells cannot contain consecutive digits.' } }
   ].map(r => Object.assign(r, { def: SV.cleanCustom(Object.assign({ id: 'ref' }, r.def)) }));
   const stripId = d => { const { id, ...rest } = d; return rest; };
-  const NAME_LIST = { pair: 'a, b', cell: 'd, i, len', group: 'sum, product, min, max, len, xor, first, last, distinct, odd, even, count(v), at(k)' };
+  const NAME_LIST = { pair: 'a, b', cell: 'd, i, len', gcell: 'd, r, c, box', group: 'sum, product, min, max, len, xor, first, last, distinct, odd, even, seen, ' + GROUP_FUNC_HELP };
   // The reference shown in the dialog: every shape, what its rule can look at, the names, and examples.
   function renderAIRef() {
     const rows = Object.entries(SV.CUSTOM_SCOPES).map(([k, scopes]) => `<tr><th>${esc(KIND_LABELS[k])}</th><td>` +
@@ -1380,9 +1480,11 @@
   function aiPrompt(desc) {
     const kinds = Object.entries(SV.CUSTOM_SCOPES).map(([k, scopes]) => `- "${k}": ${KIND_DESC[k]}. Scopes:\n` +
       scopes.map(s => `    - "${s}": ${SV.SCOPE_LABELS[s]}`).join('\n')).join('\n');
-    const names = [['adjacent, allpairs, pair, neighbours', 'pair'], ['cell', 'cell'], ['group', 'group']].map(([sc, nk]) =>
-      `- scope ${sc}: ` + Object.entries(SV.FORMULA_NAMES[nk]).map(([v, what]) => `${v} (${what})`).join(', ') +
-      (nk === 'group' ? ', plus the functions count(v) = how many cells hold v, at(k) = the k-th digit (1 = first)' : '')).join('\n');
+    const byNames = {};
+    for (const [sc, nk] of Object.entries(SV.SCOPE_NAMES)) (byNames[nk] = byNames[nk] || []).push(sc);
+    const names = Object.entries(byNames).map(([nk, scs]) =>
+      `- scope ${scs.join(', ')}: ` + Object.entries(SV.FORMULA_NAMES[nk]).map(([v, what]) => `${v} (${what})`).join(', ') +
+      (nk === 'group' ? ', plus the functions count(v) = how many cells hold v, at(k) = the k-th digit (1 = first), pos(v) = position of digit v (1 = first, 0 if absent), sumrange(i, j) = sum of the digits from position i to position j' : '')).join('\n');
     const styles = Object.entries(SV.CUSTOM_STYLE_OPTIONS).map(([k, o]) => `- ${k}: color "#rrggbb", ` +
       Object.entries(o).map(([key, vals]) => `${key} ${vals.map(v => `"${v}"`).join('|')}`).join(', ') +
       (k === 'cage' ? ', prefix (up to 3 characters shown before the clue, e.g. "⊕")' : k === 'edge' ? ', letter (up to 2 characters, used when shape is "letter")' : '')).join('\n');
@@ -1392,18 +1494,18 @@
 
 My constraint: ${desc.trim() || '[DESCRIBE YOUR CONSTRAINT HERE]'}
 
-Reply with a single JSON object in a \`\`\`json code block and nothing else. If the constraint can't be written in this format (for example it needs outside clues, a rule for the whole grid, or digits other than the cells' own), reply with {"error": "short reason"} instead.
+Reply with a single JSON object in a \`\`\`json code block and nothing else. If the constraint can't be written in this format (for example it links cells that no single shape covers, or needs information other than the digits), reply with {"error": "short reason"} instead.
 
 The object has these fields:
 - "label": short name, at most 40 characters.
-- "kind": "line", "cage", "edge" or "cell" (see below).
+- "kind": "line", "cage", "edge", "cell", "outside" or "global" (see below).
 - "scope": which digits the formula looks at; it must be one of the scopes listed for the kind.
 - "formula": a condition, at most 300 characters, that is TRUE when the digits are allowed. It may be "" if "unique" is true and nothing else is needed.
 - "unique": true if digits can't repeat on the object (line and cage only).
-- "valued": true if each object carries a number clue N (line and cage only; the formula can then use N).
+- "valued": true if each object carries a number clue N (line and cage; outside clues always have N). The formula can then use N.
 - "dflt": the value N takes when the setter leaves the clue empty, or null to not apply the formula to objects with no clue.
 - "rule": the rule as the solver will read it, one to three sentences, naming the colour or look.
-- "style": how it is drawn (see below).
+- "style": how it is drawn (see below; a "global" rule has nothing to draw).
 
 Kinds and their scopes:
 ${kinds}
@@ -1418,7 +1520,7 @@ Formula language:
 - Logic: and, or, not (or && || !), true, false.
 - Binary: ^ (XOR), & (AND), | (OR) on digits written in binary.
 - Functions: abs(x), min(x, y, ...), max(x, y, ...), popcount(x) (number of 1 bits), prime(x) (true if x is prime), if(condition, x, y).
-- For pair scopes the formula is checked for every pair of cells the scope gives, in that order (for "adjacent", a is the cell nearer the start of the line). For "cell" it is checked on each cell separately. For "group" it is checked once all the object's cells are filled.
+- For pair scopes the formula is checked for every pair of cells the scope gives, in that order (for "adjacent", a is the cell nearer the start of the line). For "cell" and "every-cell" it is checked on each cell separately. For "group", "row", "diagonal" and "rows-columns" it is checked once all the cells are filled; for "row" and "diagonal" the digits are in order starting from the clue, and len is the number of cells read.
 - Prefer the simplest scope that works: "adjacent"/"pair"/"cell" rules help the solver far more than "group" rules.
 
 Style options, by kind:

@@ -57,6 +57,13 @@ Under **Custom** in the tool palette, **+ New…** opens a builder where you mak
 - **Formula:** a condition that is true when the digits are allowed, e.g. `abs(a - b) >= 5`, `sum == N`, `max - min == len - 1`, `popcount(a ^ b) == 1`. The builder lists the names you can use and shows live which digit pairs, digits or sample groups the formula allows.
 - Options for "digits can't repeat" and a clue **N** (with a value to use when the clue is left empty), plus colour, line style, cage border/fill, dot shape or cell shape, and the rule text solvers see.
 
+Two more shapes cover the rest of the usual variant toolbox:
+
+- **Outside clue:** a number N next to a row or column. The formula reads the row from the clue's side (e.g. sandwich `sumrange(pos(1), pos(len)) - 1 - len == N`, skyscraper `seen == N`, X-sum `sumrange(1, first) == N`). It can also read a diagonal from a clue with an arrow (little killer `sum == N`); click the clue again to rotate the arrow. The frame can be none, a circle or a square.
+- **Whole-grid rule:** nothing to draw. It looks at every orthogonal, diagonal, king's-move or knight's-move pair (anti-knight `a != b`, non-consecutive `abs(a - b) != 1`), at every cell with its row `r`, column `c` and `box`, or at every row and column. Rules appear under **Global rules**, each with a switch, **✎** (edit) and **✕** (delete). **+ Custom rule…** there opens the builder.
+
+When a rule looks at all the digits together, it can also use `seen` (how many digits are bigger than all before them), `pos(v)` (where v is) and `sumrange(i, j)` (sum of the digits from position i to j). For rows, the builder shows sample rows and the clues they would give. Formula versions of sandwich, skyscraper, X-sum, little killer, anti-knight, anti-king and non-consecutive give the same results as the built-ins. A formula can only judge a complete row, so expect some of them, skyscraper especially, to be slower than the built-in versions on open grids.
+
 The definition is stored inside the puzzle, so it travels with share links, exports and autosave. No server is involved. Formulas are parsed by the app and never run as code, so opening someone else's puzzle is safe. The solver, true candidates and rule-break highlighting work for custom constraints like for built-in ones.
 
 Constraints you create are also saved to **your library** (in this browser). **Library…** adds them to other puzzles. It also holds two examples:
