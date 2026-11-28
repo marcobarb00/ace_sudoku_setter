@@ -963,7 +963,8 @@
       if (custom) {
         const mk = (label, title, fn) => { const b = document.createElement('button'); b.className = 'tool ctool'; b.textContent = label; b.title = title; b.onclick = fn; grid.appendChild(b); };
         mk('+ New…', 'Create your own constraint with a formula', () => openBuilder());
-        mk('Library…', 'Add a constraint from your library or the examples', openLibrary);
+        mk('Library…', 'Add a constraint from your library or the examples; import or export your library', openLibrary);
+        mk('Ask an AI…', 'Describe a constraint in words and let an AI chat write it for you', openAI);
       }
       box.appendChild(g);
     }
@@ -1009,6 +1010,16 @@
       let h = st.tool === 'region' ? HELP.region : HELP[kind];
       if (st.tool === 'littlekiller') h += ' Click it again to rotate the arrow.';
       th.innerHTML = `<h3>${esc(t.label)}</h3><p>${h}</p>` + (T[st.tool] ? `<p class="muted" style="margin-top:6px">${esc(T[st.tool].rule)}</p>` : '');
+      if (T[st.tool] && T[st.tool].custom) {
+        const def = T[st.tool].def, inLib = libLoad().find(x => x.id === def.id);
+        const libLabel = !inLib ? 'Save to library' : JSON.stringify(inLib) !== JSON.stringify(def) ? 'Update library' : '';
+        th.insertAdjacentHTML('beforeend', (t.error ? `<p class="bad" style="margin-top:6px">Formula error: ${esc(t.error)}</p>` : '') +
+          `<div class="row" style="margin-top:8px"><button type="button" id="thEdit">Edit…</button><button type="button" id="thDel">Delete</button>` +
+          (libLabel ? `<button type="button" id="thLib">${libLabel}</button>` : '') + '</div>');
+        $('thEdit').onclick = () => openBuilder(def, true);
+        $('thDel').onclick = () => deleteCustomType(def.id);
+        if (libLabel) $('thLib').onclick = () => { libSave(def); updatePanels(); out(`Saved “${esc(def.label)}” to your library.`); };
+      }
       th.hidden = false;
     } else th.hidden = true;
     const it = set ? st.selItem : null;
@@ -1061,25 +1072,31 @@
   const nameKind = scope => scope === 'cell' ? 'cell' : scope === 'group' ? 'group' : 'pair';
   const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const blankDraft = kind => Object.assign(SV.cleanCustom({ id: newId(), kind, style: { color: DEFAULT_COLORS[kind] } }), { label: '' });
-  let draft = null;
+  let draft = null, editing = null;   // editing: id of the puzzle's type being edited, null for a new one
+  const usesOf = id => P.items.filter(it => it.type === id).length;
 
-  function openBuilder() {
-    $('dlgLib').close();
-    draft = blankDraft('line');
+  // openBuilder() starts a blank constraint; openBuilder(def) starts a new one from def (e.g. an AI's answer);
+  // openBuilder(def, true) edits the puzzle's existing type def.
+  function openBuilder(def, edit) {
+    $('dlgLib').close(); $('dlgAI').close();
+    editing = edit ? def.id : null;
+    draft = def ? JSON.parse(JSON.stringify(def)) : blankDraft('line');
+    if (def && !edit) draft.id = newId();
     renderBuilder(); $('dlgCustom').showModal(); $('cfLabel').focus();
   }
   function renderBuilder() {
     const d = draft, canClue = d.kind === 'line' || d.kind === 'cage';
+    const used = editing ? usesOf(editing) : 0, inLib = libLoad().some(x => x.id === d.id);
     const opts = (arr, cur, lab) => arr.map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(lab[v])}</option>`).join('');
     const styleRows = Object.entries(SV.CUSTOM_STYLE_OPTIONS[d.kind]).map(([key, arr]) =>
       `<label>${STYLE_LABELS[key]}<select data-s="${key}">${opts(arr, d.style[key], OPTION_LABELS)}</select></label>`).join('') +
       (d.kind === 'cage' ? `<label>Clue prefix<input data-s="prefix" maxlength="3" value="${esc(d.style.prefix)}" placeholder="optional, e.g. ⊕"></label>` : '') +
       (d.kind === 'edge' && d.style.shape === 'letter' ? `<label>Letter<input data-s="letter" maxlength="2" value="${esc(d.style.letter)}"></label>` : '');
     $('customForm').innerHTML = `
-      <h3>New custom constraint</h3>
+      <h3>${editing ? 'Edit custom constraint' : 'New custom constraint'}</h3>
       <div class="cform">
         <label>Name<input id="cfLabel" data-f="label" maxlength="40" value="${esc(d.label)}" placeholder="e.g. Fives line" autocomplete="off"></label>
-        <label>Shape<select data-f="kind">${opts(Object.keys(SV.CUSTOM_SCOPES), d.kind, KIND_LABELS)}</select></label>
+        <label>Shape<select data-f="kind"${used ? ` disabled title="${used} object${used > 1 ? 's use' : ' uses'} this constraint, so its shape can't change"` : ''}>${opts(Object.keys(SV.CUSTOM_SCOPES), d.kind, KIND_LABELS)}</select></label>
         <label class="span">The rule looks at<select data-f="scope">${opts(SV.CUSTOM_SCOPES[d.kind], d.scope, SV.SCOPE_LABELS)}</select></label>
         <label class="span">Formula: true when the digits are allowed<input id="cfFormula" data-f="formula" class="mono" maxlength="300" value="${esc(d.formula)}" placeholder="${PLACEHOLDER[d.scope]}" autocomplete="off" spellcheck="false"></label>
         <div class="span muted" id="cfNames"></div>
@@ -1094,8 +1111,8 @@
         <label class="span">Rule text for solvers<textarea data-f="rule" rows="3" maxlength="600" placeholder="Leave empty to use “Name: formula”.">${esc(d.rule)}</textarea></label>
         <details class="span"><summary>Formula help</summary>${FORMULA_HELP}</details>
       </div>
-      <label class="chk"><input type="checkbox" id="cfLib" checked> Also save to my library</label>
-      <div class="row end"><button value="cancel">Cancel</button><button type="button" id="cfOk" class="accent">Add to puzzle</button></div>`;
+      <label class="chk"><input type="checkbox" id="cfLib"${!editing || inLib ? ' checked' : ''}> ${inLib ? 'Also update it in my library' : 'Also save to my library'}</label>
+      <div class="row end"><button value="cancel">Cancel</button><button type="button" id="cfOk" class="accent">${editing ? 'Save changes' : 'Add to puzzle'}</button></div>`;
     $('customForm').querySelectorAll('[data-f],[data-s]').forEach(el =>
       el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', builderInput));
     $('cfOk').onclick = builderSave;
@@ -1106,8 +1123,8 @@
     if (k) draft.style[k] = el.value;
     else draft[f] = el.type === 'checkbox' ? el.checked : el.value;
     if (f === 'kind') {
-      const { label, formula, rule } = draft;
-      draft = Object.assign(blankDraft(el.value), { label, formula, rule });
+      const { id, label, formula, rule } = draft;
+      draft = Object.assign(blankDraft(el.value), { id, label, formula, rule });
     }
     // these change which fields the form shows
     if (f === 'kind' || f === 'scope' || f === 'valued' || k === 'shape') { renderBuilder(); return; }
@@ -1165,7 +1182,22 @@
     if (!def) return;
     if ($('cfLib').checked) libSave(def);
     $('dlgCustom').close();
-    addCustomToPuzzle(def);
+    const k = editing ? P.custom.findIndex(x => x.id === editing) : -1;
+    if (k < 0) { addCustomToPuzzle(def); return; }
+    if (JSON.stringify(P.custom[k]) !== JSON.stringify(def)) { commit(); P.custom[k] = def; puzzleChanged(); }
+    selectTool(def.id);
+  }
+  // Removes a custom type and every object drawn with it (one undo step brings both back).
+  async function deleteCustomType(id) {
+    const def = P.custom.find(x => x.id === id), used = usesOf(id);
+    if (!def) return;
+    const what = used ? ` and the ${used} object${used > 1 ? 's' : ''} drawn with it` : '';
+    if (!(await ask(`Delete the custom constraint “${def.label}”${what} from this puzzle?${libLoad().some(x => x.id === id) ? ' Your library keeps its copy.' : ''} You can undo this.`))) return;
+    commit();
+    P.items = P.items.filter(it => it.type !== id);
+    P.custom = P.custom.filter(x => x.id !== id);
+    st.selItem = null;
+    puzzleChanged();
   }
 
   function libLoad() {
@@ -1182,7 +1214,7 @@
     if (!P.custom.some(x => x.id === def.id)) { commit(); P.custom.push(JSON.parse(JSON.stringify(def))); puzzleChanged(); }
     selectTool(def.id);
   }
-  function openLibrary() { renderLibrary(); $('dlgLib').showModal(); }
+  function openLibrary() { $('libMsg').innerHTML = ''; renderLibrary(); $('dlgLib').showModal(); }
   function renderLibrary() {
     const mine = libLoad(), examples = SV.CUSTOM_EXAMPLES.map(SV.cleanCustom);
     const row = (d, removable) => {
@@ -1201,8 +1233,220 @@
       if (def) { addCustomToPuzzle(def); renderLibrary(); }
     });
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { libStore(mine.filter(x => x.id !== b.dataset.del)); renderLibrary(); });
+    $('libExport').disabled = !mine.length;
   }
   $('libNew').onclick = () => openBuilder();
+  $('libAI').onclick = () => { $('dlgLib').close(); openAI(); };
+
+  // ---------- custom constraints: import / export ----------
+  const LIB_FORMAT = 'ace-sudoku-constraints';
+  const validId = id => typeof id === 'string' && /^[A-Za-z][\w-]{0,39}$/.test(id) && !(T[id] && !T[id].custom);
+  // Reads constraint definitions from text: a library export, a puzzle export (its constraints), one
+  // definition, a list, or an AI's reply (JSON inside prose or a ```json block). Returns
+  // [{def, error}] where def has been through cleanCustom and error says what's wrong with its formula.
+  function parseConstraints(text) {
+    const src = String(text || '').trim();
+    if (!src) throw new Error('There is nothing to read.');
+    const tries = [src], fence = /```[a-z]*\s*([\s\S]*?)```/i.exec(src);
+    if (fence) tries.push(fence[1]);
+    const a = src.search(/[{[]/), b = Math.max(src.lastIndexOf('}'), src.lastIndexOf(']'));
+    if (a >= 0 && b > a) tries.push(src.slice(a, b + 1));
+    let data;
+    for (const t of tries) { try { data = JSON.parse(t); break; } catch (e) { /* try the next way */ } }
+    if (data === undefined || data === null || typeof data !== 'object') throw new Error('That isn\'t a constraint in JSON format.');
+    if (!Array.isArray(data) && typeof data.error === 'string' && !data.kind) throw new Error('The AI says it can\'t do this: ' + data.error.slice(0, 400));
+    const list = Array.isArray(data) ? data : Array.isArray(data.constraints) ? data.constraints : Array.isArray(data.custom) ? data.custom : [data];
+    if (!list.length) throw new Error('The file has no constraints in it.');
+    return list.slice(0, 200).map((raw, k) => {
+      const name = raw && typeof raw.label === 'string' && raw.label.trim() ? `“${raw.label.trim().slice(0, 40)}”` : `Constraint ${k + 1}`;
+      if (!raw || typeof raw !== 'object' || !SV.CUSTOM_SCOPES[raw.kind]) return { name, error: 'its kind must be line, cage, edge or cell' };
+      if (raw.scope != null && !SV.CUSTOM_SCOPES[raw.kind].includes(raw.scope))
+        return { name, error: `scope "${String(raw.scope).slice(0, 20)}" doesn't exist for ${raw.kind === 'edge' ? 'an' : 'a'} ${raw.kind} (use ${SV.CUSTOM_SCOPES[raw.kind].join(', ')})` };
+      const def = SV.cleanCustom({ ...raw, id: validId(raw.id) ? raw.id : newId() });
+      let error = null;
+      if (!def.formula.trim()) { if (!def.unique) error = 'it has no formula'; }
+      else { try { SV.compileFormula(def.formula, def.scope); } catch (e) { error = 'formula error: ' + e.message; } }
+      return { name, def, error };
+    });
+  }
+  const problemList = bad => bad.map(x => `${esc(x.name)}: ${esc(x.error)}`).join('<br>');
+  function importToLibrary(text, source) {
+    let res;
+    try { res = parseConstraints(text); } catch (e) { $('libMsg').innerHTML = `<span class="bad">${esc(source)}: ${esc(e.message)}</span>`; return; }
+    const good = res.filter(x => !x.error), bad = res.filter(x => x.error), lib = libLoad();
+    let added = 0, updated = 0;
+    for (const { def } of good) {
+      const k = lib.findIndex(x => x.id === def.id);
+      if (k >= 0) { lib[k] = def; updated++; } else { lib.push(def); added++; }
+    }
+    if (good.length) libStore(lib);
+    renderLibrary();
+    const parts = [added && `${added} added`, updated && `${updated} updated`].filter(Boolean).join(', ');
+    $('libMsg').innerHTML = (good.length ? `<span class="ok">✓</span> ${esc(source)}: ${parts}.` : `<span class="bad">${esc(source)}: nothing imported.</span>`) +
+      (bad.length ? `<br><span class="bad">Skipped ${bad.length}:</span><br>${problemList(bad)}` : '');
+  }
+  function downloadJSON(obj, name) {
+    const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  $('libExport').onclick = () => {
+    const mine = libLoad();
+    downloadJSON({ format: LIB_FORMAT, version: 1, constraints: mine }, 'my-constraints.acesudoku-constraints.json');
+    $('libMsg').textContent = `Exported ${mine.length} constraint${mine.length > 1 ? 's' : ''}.`;
+  };
+  $('libFile').onchange = async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    if (file.size > 2e6) { $('libMsg').innerHTML = '<span class="bad">That file is too big to be a constraint library.</span>'; return; }
+    importToLibrary(await file.text(), file.name);
+  };
+
+  // ---------- custom constraints: create with an AI ----------
+  // Nothing is sent anywhere: the setter copies a prompt into any AI chat and pastes the answer back.
+  const KIND_DESC = { line: 'a line drawn through a path of cells, which has a start and an end', cage: 'a set of cells inside an outline',
+    edge: 'a symbol on the border between two orthogonally neighbouring cells', cell: 'a mark inside one cell' };
+  const AI_EXAMPLES = [
+    'A line where digits alternate between odd and even, and neighbouring digits differ by at least 3.',
+    'A letter R on the border between two cells: one of the two digits is exactly three times the other.',
+    'A cage whose digits don\'t repeat and add up to a prime number.',
+    'A line with a clue N: the digits on it add up to N times the number of cells on the line.',
+    'A cell marked with a diamond contains a digit that is larger than all of its orthogonal neighbours.'
+  ];
+  // Well-known constraints written as custom definitions: they show the setter (and the AI) how each
+  // shape and scope is used. The first one is the worked example in the dialog.
+  const AI_REFERENCE = [
+    { desc: 'A line where the digits are a set of consecutive digits, in any order, with no repeats.',
+      why: '<b>Shape</b> line, because it\'s drawn through cells. <b>Looks at</b> all the digits together, because “consecutive” is about the whole set, not neighbouring pairs. <b>Digits can\'t repeat</b> is ticked. <b>Formula</b> <code>max - min == len - 1</code>: with no repeats, the digits are consecutive exactly when largest − smallest = number of cells − 1 (e.g. 4 cells holding 3 5 6 4: 6 − 3 = 4 − 1).',
+      def: { label: 'Renban line', kind: 'line', scope: 'group', formula: 'max - min == len - 1', unique: true,
+        rule: 'Purple renban lines: digits on a line don\'t repeat and form a set of consecutive digits, in any order.', style: { color: '#c77dff', width: 'thick' } } },
+    { desc: 'Digits increase along the line, starting from the bulb.',
+      def: { label: 'Thermometer', kind: 'line', scope: 'adjacent', formula: 'a < b',
+        rule: 'Grey thermometers: digits increase from the bulb end.', style: { color: '#9a9a9a', width: 'thick', ends: 'bulb' } } },
+    { desc: 'Neighbouring digits on the line differ by at least 5.',
+      def: { label: 'German whispers', kind: 'line', scope: 'adjacent', formula: 'abs(a - b) >= 5',
+        rule: 'Green lines: neighbouring digits differ by at least 5.', style: { color: '#3dbb4a' } } },
+    { desc: 'The digit in the bulb (the first cell) equals the sum of the other digits on the line.',
+      def: { label: 'Arrow', kind: 'line', scope: 'group', formula: 'first == sum - first',
+        rule: 'Arrows: the digit in the circle (first cell) equals the sum of the digits along the arrow.', style: { color: '#777777', width: 'thin', ends: 'circles' } } },
+    { desc: 'Digits in the cage don\'t repeat and add up to the clue.',
+      def: { label: 'Killer cage', kind: 'cage', scope: 'group', formula: 'sum == N', unique: true, valued: true,
+        rule: 'Killer cages: digits don\'t repeat and sum to the clue.', style: { color: '#333333' } } },
+    { desc: 'A white dot between two cells: their digits are consecutive.',
+      def: { label: 'White kropki', kind: 'edge', scope: 'pair', formula: 'abs(a - b) == 1',
+        rule: 'White dot: the two digits are consecutive.', style: { color: '#222222', shape: 'ring' } } },
+    { desc: 'A black dot between two cells: one digit is double the other.',
+      def: { label: 'Black kropki', kind: 'edge', scope: 'pair', formula: 'a == 2 * b or b == 2 * a',
+        rule: 'Black dot: one digit is double the other.', style: { color: '#222222', shape: 'dot' } } },
+    { desc: 'An X between two cells: their digits add up to 10.',
+      def: { label: 'X sum', kind: 'edge', scope: 'pair', formula: 'a + b == 10',
+        rule: 'X: the two digits sum to 10.', style: { color: '#222222', shape: 'letter', letter: 'X' } } },
+    { desc: 'A grey circle in a cell: the digit is odd.',
+      def: { label: 'Odd cell', kind: 'cell', scope: 'cell', formula: 'd % 2 == 1',
+        rule: 'A digit in a grey circle is odd.', style: { color: '#9a9a9a', shape: 'circle' } } },
+    { desc: 'A blue cell: its digit is smaller than each orthogonal neighbour.',
+      def: { label: 'Minimum cell', kind: 'cell', scope: 'neighbours', formula: 'a < b',
+        rule: 'A digit in a blue cell is smaller than all its orthogonal neighbours.', style: { color: '#7fb0ff', shape: 'tint' } } }
+  ].map(r => Object.assign(r, { def: SV.cleanCustom(Object.assign({ id: 'ref' }, r.def)) }));
+  const stripId = d => { const { id, ...rest } = d; return rest; };
+  const NAME_LIST = { pair: 'a, b', cell: 'd, i, len', group: 'sum, product, min, max, len, xor, first, last, distinct, odd, even, count(v), at(k)' };
+  // The reference shown in the dialog: every shape, what its rule can look at, the names, and examples.
+  function renderAIRef() {
+    const rows = Object.entries(SV.CUSTOM_SCOPES).map(([k, scopes]) => `<tr><th>${esc(KIND_LABELS[k])}</th><td>` +
+      scopes.map(s => `${esc(SV.SCOPE_LABELS[s].replace(/ \(.*\)$/, ''))}: <code>${NAME_LIST[nameKind(s)]}</code>`).join('<br>') + '</td></tr>').join('');
+    const ex = AI_REFERENCE[0];
+    const more = AI_REFERENCE.slice(1).map(r => `<tr><td><span class="libicon">${customIcon(r.def)}</span></td><td><b>${esc(r.def.label)}</b><br><span class="muted">${esc(r.desc)}</span></td>` +
+      `<td>${esc(KIND_LABELS[r.def.kind])} · ${esc(SV.SCOPE_LABELS[r.def.scope].replace(/ \(.*\)$/, '').toLowerCase())}${r.def.unique ? ' · no repeats' : ''}${r.def.valued ? ' · clue N' : ''}<br><code>${esc(r.def.formula)}</code></td></tr>`).join('');
+    $('aiRef').innerHTML = `
+      <p>A constraint is a <b>shape</b>, the cells its rule <b>looks at</b>, and a <b>formula</b> that's true when the digits are allowed. These are all the possibilities:</p>
+      <table class="reftab"><tr><th>Shape</th><th>The rule looks at: names the formula can use</th></tr>${rows}</table>
+      <p>Lines and cages can also forbid repeats and take a clue <code>N</code>. Formulas use maths <code>+ - * / // % **</code>, comparisons <code>== != &lt; &lt;= &gt; &gt;=</code>,
+      <code>and or not</code>, binary <code>^ &amp; |</code> and the functions <code>${esc(FUNC_HELP)}</code>.</p>
+      <h4>Example: a renban line</h4>
+      <div class="refex"><span class="libicon">${customIcon(ex.def)}</span><div>
+        <p><b>Description:</b> ${esc(ex.desc)}</p><p>${ex.why}</p>
+        <pre class="mono">${esc(JSON.stringify(stripId(ex.def), null, 1))}</pre>
+        <button type="button" id="aiTryRef">Try this example</button> <span class="muted">fills both steps below, then click “Review in the builder…”</span></div></div>
+      <h4>Other familiar constraints as formulas</h4>
+      <table class="reftab more">${more}</table>`;
+    $('aiTryRef').onclick = () => {
+      $('aiDesc').value = 'Renban line: ' + ex.desc; refreshAIPrompt();
+      $('aiAnswer').value = '```json\n' + JSON.stringify(stripId(ex.def), null, 2) + '\n```';
+      $('aiAnswer').scrollIntoView({ block: 'center' });
+    };
+  }
+  function aiPrompt(desc) {
+    const kinds = Object.entries(SV.CUSTOM_SCOPES).map(([k, scopes]) => `- "${k}": ${KIND_DESC[k]}. Scopes:\n` +
+      scopes.map(s => `    - "${s}": ${SV.SCOPE_LABELS[s]}`).join('\n')).join('\n');
+    const names = [['adjacent, allpairs, pair, neighbours', 'pair'], ['cell', 'cell'], ['group', 'group']].map(([sc, nk]) =>
+      `- scope ${sc}: ` + Object.entries(SV.FORMULA_NAMES[nk]).map(([v, what]) => `${v} (${what})`).join(', ') +
+      (nk === 'group' ? ', plus the functions count(v) = how many cells hold v, at(k) = the k-th digit (1 = first)' : '')).join('\n');
+    const styles = Object.entries(SV.CUSTOM_STYLE_OPTIONS).map(([k, o]) => `- ${k}: color "#rrggbb", ` +
+      Object.entries(o).map(([key, vals]) => `${key} ${vals.map(v => `"${v}"`).join('|')}`).join(', ') +
+      (k === 'cage' ? ', prefix (up to 3 characters shown before the clue, e.g. "⊕")' : k === 'edge' ? ', letter (up to 2 characters, used when shape is "letter")' : '')).join('\n');
+    const examples = AI_REFERENCE.map(r => `${r.def.label}: ${r.desc}\n${JSON.stringify(stripId(r.def))}`)
+      .concat(SV.CUSTOM_EXAMPLES.map(SV.cleanCustom).map(d => `${d.label}:\n${JSON.stringify(stripId(d))}`));
+    return `I'm setting a sudoku in Ace Sudoku Setter, a web app where a setter can define their own constraint as JSON with a small formula language. Turn the constraint I describe into that JSON.
+
+My constraint: ${desc.trim() || '[DESCRIBE YOUR CONSTRAINT HERE]'}
+
+Reply with a single JSON object in a \`\`\`json code block and nothing else. If the constraint can't be written in this format (for example it needs outside clues, a rule for the whole grid, or digits other than the cells' own), reply with {"error": "short reason"} instead.
+
+The object has these fields:
+- "label": short name, at most 40 characters.
+- "kind": "line", "cage", "edge" or "cell" (see below).
+- "scope": which digits the formula looks at; it must be one of the scopes listed for the kind.
+- "formula": a condition, at most 300 characters, that is TRUE when the digits are allowed. It may be "" if "unique" is true and nothing else is needed.
+- "unique": true if digits can't repeat on the object (line and cage only).
+- "valued": true if each object carries a number clue N (line and cage only; the formula can then use N).
+- "dflt": the value N takes when the setter leaves the clue empty, or null to not apply the formula to objects with no clue.
+- "rule": the rule as the solver will read it, one to three sentences, naming the colour or look.
+- "style": how it is drawn (see below).
+
+Kinds and their scopes:
+${kinds}
+
+Names a formula may use, by scope:
+${names}
+
+Formula language:
+- Integers only, no strings or lists. Digits are 1 to 9 (smaller grids use 1 to the grid size).
+- Maths: + - * / (exact division), // (whole division), % (remainder), ** (power), brackets.
+- Compare: == != < <= > >=, also chained as in 1 <= d <= 3.
+- Logic: and, or, not (or && || !), true, false.
+- Binary: ^ (XOR), & (AND), | (OR) on digits written in binary.
+- Functions: abs(x), min(x, y, ...), max(x, y, ...), popcount(x) (number of 1 bits), prime(x) (true if x is prime), if(condition, x, y).
+- For pair scopes the formula is checked for every pair of cells the scope gives, in that order (for "adjacent", a is the cell nearer the start of the line). For "cell" it is checked on each cell separately. For "group" it is checked once all the object's cells are filled.
+- Prefer the simplest scope that works: "adjacent"/"pair"/"cell" rules help the solver far more than "group" rules.
+
+Style options, by kind:
+${styles}
+
+Examples: well-known constraints written in this format (each is a description, then its JSON):
+
+${examples.join('\n\n')}`;
+  }
+  let aiExample = 0;
+  function openAI() { $('aiMsg').innerHTML = ''; renderAIRef(); refreshAIPrompt(); $('dlgAI').showModal(); $('aiDesc').focus({ preventScroll: true }); $('dlgAI').scrollTop = 0; }
+  const refreshAIPrompt = () => { $('aiPrompt').value = aiPrompt($('aiDesc').value); };
+  $('aiDesc').oninput = refreshAIPrompt;
+  $('aiExample').onclick = () => { $('aiDesc').value = AI_EXAMPLES[aiExample++ % AI_EXAMPLES.length]; refreshAIPrompt(); };
+  $('aiCopy').onclick = async () => {
+    refreshAIPrompt();
+    const t = $('aiPrompt');
+    try { await navigator.clipboard.writeText(t.value); } catch (e) { t.closest('details').open = true; t.select(); document.execCommand && document.execCommand('copy'); }
+    $('aiCopy').textContent = 'Copied ✓'; setTimeout(() => $('aiCopy').textContent = 'Copy prompt', 1500);
+  };
+  $('aiReview').onclick = () => {
+    let res;
+    try { res = parseConstraints($('aiAnswer').value); } catch (e) { $('aiMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; return; }
+    const usable = res.filter(x => x.def);
+    if (!usable.length) { $('aiMsg').innerHTML = `<span class="bad">${problemList(res)}</span>`; return; }
+    if (res.length === 1) { openBuilder(usable[0].def); return; }   // the builder shows any formula error and lets you fix it
+    $('dlgAI').close(); openLibrary(); importToLibrary($('aiAnswer').value, 'Pasted text');
+  };
 
   // ---------- header actions ----------
   function setMode(m) {
@@ -1288,14 +1532,8 @@
     try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand && document.execCommand('copy'); }
     $('btnExpCopy').textContent = 'Copied ✓'; setTimeout(() => $('btnExpCopy').textContent = 'Copy', 1500);
   };
-  $('btnExpDl').onclick = () => {
-    const blob = new Blob([JSON.stringify(P, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = (P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.acesudoku.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  };
+  $('btnExpDl').onclick = () =>
+    downloadJSON(P, (P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.acesudoku.json');
   $('fileImport').onchange = async e => {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;

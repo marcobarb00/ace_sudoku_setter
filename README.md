@@ -66,6 +66,18 @@ Constraints you create are also saved to **your library** (in this browser). **L
 
 Older puzzles and links that use Hamming lines or XOR cages still open; the examples are added to them automatically.
 
+Select a custom tool to see **Edit…** and **Delete** in the tool panel. Editing changes the constraint everywhere it's drawn (its shape is locked once something uses it). Deleting also removes the objects drawn with it. Both can be undone. If the puzzle's copy differs from your library's, or isn't in your library (e.g. it came from someone's link), **Save to library** / **Update library** appears too.
+
+In **Library…**, **Export library** downloads your constraints as a `.json` file, and **Import file…** adds constraints from such a file, from a puzzle export, or from a single constraint. Re-importing updates entries instead of duplicating them. Entries with an unknown shape or a broken formula are skipped and listed.
+
+**Ask an AI…** lets you describe a constraint in words and have any AI chat write it. The dialog starts with a reference covering every shape, what its rule can look at and the names and functions a formula can use. Next comes a worked example (a renban line: `max - min == len - 1`, no repeats) that you can try with one click. Then come familiar constraints written as formulas: thermometer, German whispers, arrow, killer cage, kropki dots, X, odd cell and minimum cell. They give the same true candidates as the built-in versions. Then:
+
+1. Describe the constraint (or click **Try an example**) and click **Copy prompt**. The prompt explains the JSON format, the scopes, the names and the formula language, with examples. It's generated from the app's own definitions, so it stays in sync.
+2. Paste it into the chat, then paste the reply back. Prose around the JSON and `` ```json `` fences are fine.
+3. **Review in the builder…** opens the result in the builder. There you can check what it allows, fix anything, and add it to the puzzle. A reply containing several constraints goes into your library instead.
+
+Nothing is sent from the site; the copy and paste are done by you.
+
 ## Solving and computer help
 
 - **Solve mode:** Digit / Corner / Centre / Colour entry (Z X C V, or Space to cycle; hold Shift for corner, Ctrl/Alt for centre), a timer and rule-break highlighting.

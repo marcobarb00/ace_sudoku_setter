@@ -159,7 +159,28 @@
     <h3>Constraint library</h3>
     <p class="muted">Constraints you create are kept in this browser. Adding one copies it into the puzzle, so it travels with share links and exports.</p>
     <div id="libList" class="liblist"></div>
-    <div class="row end"><button type="button" id="libNew">New constraint…</button><button value="close">Close</button></div>
+    <div id="libMsg" class="out cmsg"></div>
+    <div class="row wrap">
+      <label class="btn" title="Add the constraints from a .json file (a library export, a puzzle export or a single constraint)">Import file…<input type="file" id="libFile" accept=".json,application/json" hidden></label>
+      <button type="button" id="libExport" title="Download your library as a .json file, to back it up or move it to another browser">Export library</button>
+    </div>
+    <div class="row end"><button type="button" id="libAI">Ask an AI…</button><button type="button" id="libNew">New constraint…</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgAI" class="wide">
+  <form method="dialog">
+    <h3>Create a constraint with an AI</h3>
+    <p class="muted">Any AI chat (Claude, ChatGPT, Gemini…) can turn a description into a constraint for this site. Nothing is sent from here: you copy a prompt into the chat and paste its answer back.</p>
+    <details class="airef" open><summary>What you can make, with an example</summary><div id="aiRef" class="fhelp"></div></details>
+    <h4>1. Describe your constraint</h4>
+    <textarea id="aiDesc" rows="3" placeholder="e.g. A line where digits alternate between odd and even, and neighbouring digits differ by at least 3."></textarea>
+    <div class="row" style="margin-top:6px"><button type="button" id="aiCopy" class="accent">Copy prompt</button><button type="button" id="aiExample">Try an example</button></div>
+    <details><summary>Show the prompt</summary><textarea id="aiPrompt" rows="10" readonly class="mono"></textarea></details>
+    <h4>2. Paste the AI's answer</h4>
+    <textarea id="aiAnswer" rows="5" class="mono" placeholder="Paste the whole reply here (or any constraint JSON)." spellcheck="false"></textarea>
+    <div id="aiMsg" class="out cmsg"></div>
+    <div class="row end"><button value="close">Close</button><button type="button" id="aiReview" class="accent">Review in the builder…</button></div>
   </form>
 </dialog>
 
