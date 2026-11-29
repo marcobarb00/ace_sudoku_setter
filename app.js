@@ -6,6 +6,8 @@
   const svg = $('grid');
   const T = SV.TYPES;
   const COLORS = ['', '#cfcfcf', '#ff9e9e', '#ffc98a', '#fff07a', '#b9ee9e', '#a3d9ff', '#c6b0ff', '#ffb3e6', '#8f8f8f'];
+  const PEN = ['', '#2e9e44', '#d62828', '#1d5fd1', '#e08a00', '#8a3fd1', '#e0458f', '#1a1a1a', '#0f9b9b', '#8f8f8f'];
+  const ENTRY_ORDER = ['normal', 'corner', 'center', 'color', 'pen'];
   const STORE = 'acesudokusetter.v1', OLD_STORE = 'gridsmith.v1';
 
   const TOOL_GROUPS = [
@@ -38,12 +40,21 @@
     mode: 'set', tool: 'given', sel: new Set(), selItem: null, entry: 'normal',
     sol: null, showTC: true, tcPref: { set: true, solve: false }, showConf: true, tc: null, tcBusy: false,
     undo: { set: [], solve: [] }, redo: { set: [], solve: [] },
-    hint: null, path: null, autoRemove: true, wrong: new Set(), overlay: null, logic: null, drag: null,
-    timer: { acc: 0, since: 0, running: false }, solved: false
+    hint: null, path: null, autoRemove: true, penColor: 1, wrong: new Set(), overlay: null, logic: null, drag: null,
+    timer: { acc: 0, since: 0, running: false }, solved: false, paused: false
   };
+  // modifier keys held right now: Shift shows corner entry, Ctrl/Cmd/Alt centre entry (as in the entry HUD)
+  const held = { shift: false, ctrl: false };
   let model = null;
   const n = () => P.size, NC = () => P.size * P.size;
-  const blankSol = () => ({ values: new Array(NC()).fill(0), corner: new Array(NC()).fill(0), center: new Array(NC()).fill(0), color: new Array(NC()).fill(0) });
+  // color: a bitmask of colours per cell (bit k = colour k). pen: drawn segments, keyed "a,b" with a < b,
+  // between cell centres (c, cell indices) or along grid lines (e, vertex indices r * (N + 1) + c), valued by pen colour
+  const blankSol = () => ({ values: new Array(NC()).fill(0), corner: new Array(NC()).fill(0), center: new Array(NC()).fill(0), color: new Array(NC()).fill(0), cmask: 1, pen: { c: {}, e: {} } });
+  function fixSol(s) {   // older saves kept one colour number per cell and had no pen
+    if (!s.cmask) { s.color = s.color.map(k => k ? 1 << k : 0); s.cmask = 1; }
+    if (!s.pen) s.pen = { c: {}, e: {} };
+    return s;
+  }
   st.sol = blankSol();
   const getModel = () => model || (model = SV.buildModel(P));
   const digitAt = i => P.givens[i] || (st.mode === 'solve' ? st.sol.values[i] : 0);
@@ -74,10 +85,11 @@
   }
   function restore(s) {
     if (st.mode === 'set') { P = JSON.parse(s); st.selItem = null; puzzleChanged(); }
-    else { st.sol = JSON.parse(s); solveChanged(); }
+    else { st.sol = fixSol(JSON.parse(s)); solveChanged(); }
   }
-  function undo() { const u = st.undo[st.mode]; if (!u.length) return; st.redo[st.mode].push(snapshot()); restore(u.pop()); }
-  function redo() { const r = st.redo[st.mode]; if (!r.length) return; st.undo[st.mode].push(snapshot()); restore(r.pop()); }
+  const frozen = () => st.paused && st.mode === 'solve';
+  function undo() { if (frozen()) return; const u = st.undo[st.mode]; if (!u.length) return; st.redo[st.mode].push(snapshot()); restore(u.pop()); }
+  function redo() { if (frozen()) return; const r = st.redo[st.mode]; if (!r.length) return; st.undo[st.mode].push(snapshot()); restore(r.pop()); }
 
   function puzzleChanged() {
     model = null; st.overlay = null; st.logic = null; st.hint = null; st.path = null; st.wrong.clear();
@@ -263,6 +275,27 @@
       `<path d="${cagePath(SV.cellsOf(it, n()), .03 * S)}" fill="none" stroke="${O}" stroke-width="2" stroke-dasharray="4 4"/>`;
   }
 
+  // a cell's colours: one fills the cell, several split it into equal wedges, the first cut along the anti-diagonal
+  function colorSvg(i, mask) {
+    const cols = SV.DIG[mask], [x, y] = tl(i);
+    if (cols.length === 1) return `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${COLORS[cols[0]]}" fill-opacity=".85"/>`;
+    const cx = x + S / 2, cy = y + S / 2, R = S, step = 2 * Math.PI / cols.length;
+    let s = `<clipPath id="cc${i}"><rect x="${x}" y="${y}" width="${S}" height="${S}"/></clipPath><g clip-path="url(#cc${i})" fill-opacity=".85">`;
+    cols.forEach((k, j) => {
+      const a0 = -Math.PI / 4 + j * step, a1 = a0 + step;
+      s += `<path d="M${cx} ${cy}L${f(cx + R * Math.cos(a0))} ${f(cy + R * Math.sin(a0))}A${R} ${R} 0 0 1 ${f(cx + R * Math.cos(a1))} ${f(cy + R * Math.sin(a1))}Z" fill="${COLORS[k]}"/>`;
+    });
+    return s + '</g>';
+  }
+  const vxy = v => [MG + (v % (n() + 1)) * S, MG + Math.floor(v / (n() + 1)) * S];
+  function penSvg() {
+    const pen = st.sol.pen, w = f(.07 * S);
+    let s = '';
+    for (const [k, col] of Object.entries(pen.c)) { const [a, b] = k.split(',').map(Number), [x1, y1] = ctr(a), [x2, y2] = ctr(b); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${PEN[col]}"/>`; }
+    for (const [k, col] of Object.entries(pen.e)) { const [a, b] = k.split(',').map(Number), [x1, y1] = vxy(a), [x2, y2] = vxy(b); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${PEN[col]}"/>`; }
+    return s ? `<g stroke-width="${w}" stroke-linecap="round" opacity=".9">${s}</g>` : '';
+  }
+
   // ---------- render ----------
   let raf = 0;
   const render = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
@@ -276,7 +309,7 @@
     // squish overlap shading
     if (P.squish) for (let i = 0; i < NN; i++) { const [r, c] = rc(i); const k = (r === 2 || r === 4 ? 1 : 0) + (c === 2 || c === 4 ? 1 : 0); if (k) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#efe9dc" fill-opacity="${k === 2 ? 1 : .6}"/>`); } }
     // solver colours
-    if (solving) for (let i = 0; i < NN; i++) { const k = st.sol.color[i]; if (k) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${COLORS[k]}" fill-opacity=".85"/>`); } }
+    if (solving) for (let i = 0; i < NN; i++) if (st.sol.color[i]) o.push(colorSvg(i, st.sol.color[i]));
     // check marks
     for (const i of st.wrong) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ff4d4d" fill-opacity=".22"/>`); }
     // true-candidate dead cells
@@ -286,6 +319,9 @@
     const hs = st.hint && st.hint.step, hl2 = hs && st.hint.level >= 2;
     if (hs) for (const i of hs.area) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#4f9cf0" fill-opacity=".18"/>`); }
     const hPlace = new Map(hl2 ? hs.place : []), hElim = new Map(hl2 ? hs.elim : []);
+    // every cell holding the selected digit
+    const same = sameDigit();
+    if (same) for (let i = 0; i < NN; i++) if (digitAt(i) === same && !st.sel.has(i)) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#5aa0ff" fill-opacity=".28"/>`); }
     // selection
     for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
     // shading items & cell marks below lines
@@ -352,10 +388,10 @@
       const mask = lg ? lg[i] : tc ? tc.found[i] : 0;
       if (lg || tc) {
         const cls = lg ? 'lg' : 'tc';
-        if (SV.POP[mask] === 1 && !(tc && tc.timedOut && !lg)) o.push(`<text x="${cx}" y="${cy + .15 * S}" font-size="${.4 * S}" text-anchor="middle" class="${cls}">${SV.DIG[mask][0]}</text>`);
+        if (SV.POP[mask] === 1 && !(tc && tc.timedOut && !lg)) o.push(`<text x="${cx}" y="${cy + .15 * S}" font-size="${.4 * S}" text-anchor="middle" class="${cls}${SV.DIG[mask][0] === same ? ' hl' : ''}">${SV.DIG[mask][0]}</text>`);
         else for (const dg of SV.DIG[mask]) {
           const k = dg - 1, px = x + S * (.2 + .3 * (k % 3)), py = y + S * (.27 + .3 * Math.floor(k / 3));
-          o.push(`<text x="${px}" y="${py}" font-size="${.2 * S}" text-anchor="middle" class="${cls}">${dg}</text>`);
+          o.push(`<text x="${px}" y="${py}" font-size="${.2 * S}" text-anchor="middle" class="${cls}${dg === same ? ' hl' : ''}">${dg}</text>`);
         }
         if (lg || !solving) continue;
       }
@@ -363,16 +399,28 @@
       if (tc) continue;
       const cn = SV.DIG[st.sol.corner[i]];
       const CP = [[.18, .25], [.82, .25], [.18, .88], [.82, .88], [.5, .25], [.5, .88], [.18, .57], [.82, .57], [.5, .57]];
-      cn.forEach((dg, k) => { const [px, py] = CP[k]; o.push(`<text x="${x + px * S}" y="${y + py * S}" font-size="${.21 * S}" text-anchor="middle" class="pm">${dg}</text>`); });
-      const ce = SV.DIG[st.sol.center[i]].join('');
-      if (ce) { const fs = ce.length <= 4 ? .26 : ce.length <= 6 ? .2 : .16; o.push(`<text x="${cx}" y="${cy + fs * S * .36}" font-size="${fs * S}" text-anchor="middle" class="pm">${ce}</text>`); }
+      cn.forEach((dg, k) => { const [px, py] = CP[k]; o.push(`<text x="${x + px * S}" y="${y + py * S}" font-size="${.21 * S}" text-anchor="middle" class="pm${dg === same ? ' hl' : ''}">${dg}</text>`); });
+      const ce = SV.DIG[st.sol.center[i]];
+      if (ce.length) {
+        const fs = ce.length <= 4 ? .26 : ce.length <= 6 ? .2 : .16;
+        const txt = ce.map(dg => dg === same ? `<tspan class="hl">${dg}</tspan>` : dg).join('');
+        o.push(`<text x="${cx}" y="${cy + fs * S * .36}" font-size="${fs * S}" text-anchor="middle" class="pm">${txt}</text>`);
+      }
     }
+    if (solving) o.push(penSvg());
     if (st.selItem && st.mode === 'set') o.push(highlightSvg(st.selItem));
     $('btnHint').textContent = st.hint && solving && !st.hint.broken ? (st.hint.level === 1 ? 'Show step' : 'Apply step') : 'Hint';
     svg.innerHTML = o.join('');
     renderStatus(bad);
     $('pTitle').textContent = P.title || 'Untitled puzzle';
     $('pAuthor').textContent = P.author ? 'by ' + P.author : '';
+  }
+
+  // the digit in the selected cells, if they hold just one kind (0 otherwise)
+  function sameDigit() {
+    let d = 0;
+    for (const i of st.sel) { const v = digitAt(i); if (!v) continue; if (d && v !== d) return 0; d = v; }
+    return d;
   }
 
   function renderStatus(bad) {
@@ -452,9 +500,12 @@
   }
 
   svg.addEventListener('pointerdown', e => {
-    if (e.button === 2) return;
+    const penning = st.mode === 'solve' && entryFor(e.shiftKey, e.ctrlKey || e.metaKey || e.altKey) === 'pen';
+    if (e.button === 2 && !penning) return;
+    if (e.button === 1) return;
     e.preventDefault(); svg.focus({ preventScroll: true });
     const p = pos(e);
+    if (penning) { startPen(p, e.button === 2); return; }
     if (st.mode === 'solve' || toolKind() === 'select') { startSelect(p, e); render(); return; }
     st.sel.clear();
     switch (toolKind()) {
@@ -470,6 +521,7 @@
   });
   window.addEventListener('pointermove', e => {
     const dr = st.drag; if (!dr) return;
+    if (dr.type === 'pen') { movePen(pos(e)); return; }
     const p = pos(e); if (!p.inside) return;
     const dx = p.fx - .5, dy = p.fy - .5, near = dx * dx + dy * dy < .16;
     if (dr.type === 'select') {
@@ -502,6 +554,7 @@
   window.addEventListener('pointerup', () => {
     const dr = st.drag; if (!dr) return;
     st.drag = null;
+    if (dr.type === 'pen') { if (dr.changed) { save(); updateUndo(); } return; }
     if (dr.type === 'line') {
       if (dr.path.length >= 2) { commit(); const it = { type: st.tool, cells: dr.path }; P.items.push(it); st.selItem = it; puzzleChanged(); }
       else {
@@ -520,14 +573,52 @@
     } else if (dr.type === 'paint') puzzleChanged();
     render(); updatePanels();
   });
+  // double-click: select every cell with the same digit, or (in an empty cell) every cell carrying all of its colours
   svg.addEventListener('dblclick', e => {
-    if (st.mode !== 'solve') return;
+    if (st.mode !== 'solve' || st.entry === 'pen') return;
     const p = pos(e); if (!p.inside) return;
-    const v = digitAt(p.i); if (!v) return;
+    const v = digitAt(p.i), m = st.sol.color[p.i];
+    if (!v && !m) return;
     st.sel.clear();
-    for (let i = 0; i < NC(); i++) if (digitAt(i) === v) st.sel.add(i);
+    for (let i = 0; i < NC(); i++) if (v ? digitAt(i) === v : (st.sol.color[i] & m) === m) st.sel.add(i);
     render();
   });
+
+  // ---------- pen ----------
+  // Drag from near a cell centre to draw between centres (diagonals too), from near a grid corner to draw along grid lines.
+  // Drawing over a line erases it (the first segment decides for the whole drag); right-drag always erases.
+  function penNode(p, kind) {
+    const N = n();
+    if (kind === 'c') return p.inside ? { r: p.r, c: p.c, near: Math.hypot(p.fx - .5, p.fy - .5) < .4 } : null;
+    const r = Math.round(p.gy), c = Math.round(p.gx);
+    return r < 0 || c < 0 || r > N || c > N ? null : { r, c, near: Math.hypot(p.gy - r, p.gx - c) < .3 };
+  }
+  const penId = (kind, r, c) => kind === 'c' ? r * n() + c : r * (n() + 1) + c;
+  function startPen(p, erase) {
+    const dc = p.inside ? Math.hypot(p.fx - .5, p.fy - .5) : Infinity, dv = Math.hypot(p.gy - Math.round(p.gy), p.gx - Math.round(p.gx));
+    const kind = dc <= dv ? 'c' : 'e', node = penNode(p, kind);
+    st.drag = node ? { type: 'pen', kind, last: node, erase: erase || null, changed: false } : null;
+  }
+  function movePen(p) {
+    const dr = st.drag, node = penNode(p, dr.kind);
+    if (!node || !node.near) return;
+    let { r, c } = dr.last;
+    while (r !== node.r || c !== node.c) {   // walk one step at a time, so fast drags don't skip segments
+      let nr = r, nc = c;
+      if (dr.kind === 'c') { nr += Math.sign(node.r - r); nc += Math.sign(node.c - c); }
+      else if (Math.abs(node.r - r) >= Math.abs(node.c - c)) nr += Math.sign(node.r - r); else nc += Math.sign(node.c - c);
+      toggleSeg(dr, penId(dr.kind, r, c), penId(dr.kind, nr, nc));
+      r = nr; c = nc;
+    }
+    dr.last = node; render();
+  }
+  function toggleSeg(dr, a, b) {
+    const map = st.sol.pen[dr.kind], key = a < b ? a + ',' + b : b + ',' + a;
+    if (dr.erase === null) dr.erase = key in map;
+    if (dr.erase ? !(key in map) : map[key] === st.penColor) return;
+    if (!dr.changed) { commit(); dr.changed = true; }
+    if (dr.erase) delete map[key]; else map[key] = st.penColor;
+  }
   svg.addEventListener('contextmenu', e => {
     e.preventDefault();
     if (st.mode !== 'set') return;
@@ -610,18 +701,49 @@
   }
 
   // ---------- keyboard ----------
+  function setHeld(s, c) {
+    if (s === held.shift && c === held.ctrl) return;
+    held.shift = s; held.ctrl = c; paintEntry();
+  }
+  // With NumLock on, Windows wraps Shift+numpad in a fake Shift release (before the key) and press (after it),
+  // and the numpad key arrives as End, ArrowDown, …. So a Shift release is only believed after a short wait,
+  // and Shift counts as held while such a numpad key is down.
+  const isPadNav = e => /^Numpad\d$/.test(e.code || '') && !/^\d$/.test(e.key || '');
+  let shiftDoubt = 0;   // 0: trust events; -1: numpad key down under Shift; else: timer for a pending Shift release
+  const endDoubt = () => { if (shiftDoubt > 0) clearTimeout(shiftDoubt); shiftDoubt = 0; };
+  function trackMods(e) {
+    const c = !!(e.ctrlKey || e.metaKey || e.altKey);
+    if (e.type === 'keyup' && (e.key === 'Shift' || (isPadNav(e) && shiftDoubt))) {
+      endDoubt();
+      shiftDoubt = setTimeout(() => { shiftDoubt = 0; setHeld(false, held.ctrl); }, 80);
+      return setHeld(held.shift, c);
+    }
+    let s = !!e.shiftKey;
+    if (e.type === 'keydown' && isPadNav(e)) { endDoubt(); shiftDoubt = -1; s = true; }
+    else if (e.type === 'keydown') endDoubt();          // any other key (the real or fake Shift press included) tells the truth
+    else if (shiftDoubt) s = held.shift;                // pointer events in between may report the faked state
+    setHeld(s, c);
+  }
+  document.addEventListener('keydown', trackMods, true);
+  document.addEventListener('keyup', trackMods, true);
+  window.addEventListener('pointermove', trackMods, true);
+  window.addEventListener('pointerdown', trackMods, true);
+  window.addEventListener('blur', () => { endDoubt(); setHeld(false, false); });
   document.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (frozen()) return;
     const ctrl = e.ctrlKey || e.metaKey, k = e.key;
     if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
-    let digit = null;
+    // Shift+numpad with NumLock on arrives as End, ArrowDown, … with Shift reported as released: treat it as Shift+digit
+    let digit = null, padShift = false;
     const m = /^(Digit|Numpad)(\d)$/.exec(e.code);
-    if (m) digit = +m[2]; else if (/^\d$/.test(k)) digit = +k;
+    if (m) { digit = +m[2]; padShift = m[1] === 'Numpad' && !/^\d$/.test(k); }
+    else if (/^\d$/.test(k)) digit = +k;
     if (ctrl && k === 'a' && st.sel) { e.preventDefault(); for (let i = 0; i < NC(); i++) st.sel.add(i); render(); return; }
-    if (k.startsWith('Arrow')) { e.preventDefault(); moveSel(k, e.shiftKey || ctrl); return; }
-    if (st.mode === 'set') setKey(e, digit); else solveKey(e, digit);
+    if (k.startsWith('Arrow') && !padShift) { e.preventDefault(); moveSel(k, e.shiftKey || ctrl); return; }
+    if (st.mode === 'set') setKey(e, digit); else solveKey(e, digit, e.shiftKey || padShift);
   });
   function moveSel(k, extend) {
     const N = n(); let cur = [...st.sel].pop();
@@ -682,28 +804,30 @@
     if (!st.selItem) return;
     commit(); P.items = P.items.filter(x => x !== st.selItem); st.selItem = null; puzzleChanged();
   }
-  function solveKey(e, digit) {
+  function solveKey(e, digit, shift) {
     const k = e.key.toLowerCase();
     if (k === 'escape') { st.sel.clear(); render(); return; }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      const map = { z: 'normal', x: 'corner', c: 'center', v: 'color' };
+      const map = { z: 'normal', x: 'corner', c: 'center', v: 'color', b: 'pen' };
       if (map[k]) { setEntry(map[k]); return; }
-      if (k === ' ') { e.preventDefault(); const order = ['normal', 'corner', 'center', 'color']; setEntry(order[(order.indexOf(st.entry) + 1) % 4]); return; }
+      if (k === ' ') { e.preventDefault(); setEntry(ENTRY_ORDER[(ENTRY_ORDER.indexOf(st.entry) + 1) % ENTRY_ORDER.length]); return; }
     }
     if (digit != null) {
       e.preventDefault();
-      let mode = st.entry;
-      if (e.shiftKey) mode = 'corner';
-      if (e.ctrlKey || e.metaKey || e.altKey) mode = 'center';
-      applyDigit(mode, digit);
+      applyDigit(entryFor(shift, e.ctrlKey || e.metaKey || e.altKey), digit);
     } else if (k === 'delete' || k === 'backspace') { e.preventDefault(); clearCells(); }
   }
+  // the entry mode a digit goes in with these modifiers held: Ctrl+Shift colour, Ctrl/Cmd/Alt centre, Shift corner
+  const entryFor = (shift, ctrl) => ctrl && shift ? 'color' : ctrl ? 'center' : shift ? 'corner' : st.entry;
+  const liveEntry = () => entryFor(held.shift, held.ctrl);
   function applyDigit(mode, d) {
     const sol = st.sol, sel = [...st.sel];
+    if (frozen()) return;
+    if (mode === 'pen') { if (d >= 1 && d <= 9) { st.penColor = d; paintEntry(); } return; }
     if (!sel.length) return;
-    if (mode === 'color') {
-      commit(); const all = sel.every(i => sol.color[i] === d);
-      sel.forEach(i => sol.color[i] = d === 0 || all ? 0 : d); solveChanged(); return;
+    if (mode === 'color') {   // toggle colour d: added to every selected cell, or removed if they all have it
+      const bit = 1 << d, all = sel.every(i => sol.color[i] & bit);
+      commit(); sel.forEach(i => sol.color[i] = d === 0 ? 0 : all ? sol.color[i] & ~bit : sol.color[i] | bit); solveChanged(); return;
     }
     if (d < 1 || d > P.digits) return;
     const cells = sel.filter(i => !P.givens[i]);
@@ -726,21 +850,24 @@
     const sol = st.sol;
     for (const [c, m] of SV.seenElims(getModel(), cell, d)) if (!digitAt(c)) { sol.center[c] &= ~m; sol.corner[c] &= ~m; }
   }
+  // Delete / Backspace peels one layer off the selection: digits (the marks under them show again),
+  // then corner marks, then centre marks, then colours. In colour mode it clears colours only, in pen mode all pen lines.
   function clearCells() {
-    const sol = st.sol, sel = [...st.sel]; if (!sel.length) return;
-    commit();
-    if (st.entry === 'color') sel.forEach(i => sol.color[i] = 0);
-    else if (sel.some(i => sol.values[i] && !P.givens[i])) sel.forEach(i => { if (!P.givens[i]) sol.values[i] = 0; });
-    else if (st.entry === 'corner') sel.forEach(i => sol.corner[i] = 0);
-    else if (st.entry === 'center') sel.forEach(i => sol.center[i] = 0);
-    else sel.forEach(i => { sol.corner[i] = 0; sol.center[i] = 0; });
+    const sol = st.sol, sel = [...st.sel];
+    if (frozen()) return;
+    if (st.entry === 'pen') {
+      if (!Object.keys(sol.pen.c).length && !Object.keys(sol.pen.e).length) return;
+      commit(); sol.pen = { c: {}, e: {} }; save(); updateUndo(); render(); return;
+    }
+    if (!sel.length) return;
+    const free = sel.filter(i => !P.givens[i]);
+    const layers = st.entry === 'color' ? [[sol.color, sel]] : [[sol.values, free], [sol.corner, free], [sol.center, free], [sol.color, sel]];
+    const hit = layers.find(([arr, cells]) => cells.some(i => arr[i]));
+    if (!hit) return;
+    commit(); hit[1].forEach(i => hit[0][i] = 0);
     solveChanged();
   }
-  function setEntry(m) {
-    st.entry = m;
-    document.querySelectorAll('#entryModes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-    buildNumpad();
-  }
+  function setEntry(m) { st.entry = m; paintEntry(); }
 
   // ---------- timer & completion ----------
   const elapsed = () => st.timer.acc + (st.timer.running ? Date.now() - st.timer.since : 0);
@@ -748,7 +875,16 @@
   function timerRun(on) {
     if (on && !st.timer.running) { st.timer.since = Date.now(); st.timer.running = true; }
     if (!on && st.timer.running) { st.timer.acc += Date.now() - st.timer.since; st.timer.running = false; }
-    $('btnPause').textContent = st.timer.running ? 'Pause' : 'Resume';
+  }
+  // pausing hides the grid until the solver resumes
+  function setPaused(p) {
+    if (p && (st.solved || st.mode !== 'solve')) return;
+    st.paused = p;
+    if (st.mode === 'solve' && !st.solved) timerRun(!p);
+    $('btnPause').textContent = p ? 'Resume' : 'Pause';
+    document.querySelector('.board').classList.toggle('paused', p);
+    $('pauseCover').hidden = !p;
+    if (p) st.drag = null;
   }
   setInterval(() => { $('timer').textContent = fmtTime(elapsed()); }, 500);
   function checkSolved() {
@@ -845,7 +981,7 @@
     const s = h.step, sol = st.sol;
     commit();
     for (const [c, m] of s.elim) if (!digitAt(c)) sol.center[c] = h.cand[c] & ~m;
-    for (const [c, v] of s.place) { sol.values[c] = v; sol.center[c] = 0; sol.corner[c] = 0; if (st.autoRemove) clearSeen(c, v); }
+    for (const [c, v] of s.place) { sol.values[c] = v; if (st.autoRemove) clearSeen(c, v); }
     solveChanged();
     out(`Done. ${esc(s.text)} <span class="muted">Press <i>Hint</i> for the next step.</span>`);
   }
@@ -934,16 +1070,30 @@
       box.appendChild(l);
     }
   }
+  // the entry HUD (mode buttons + numpad) follows the held modifiers: Shift shows corner, Ctrl centre
   function buildNumpad() {
     const box = $('numpad'); box.innerHTML = '';
-    const color = st.entry === 'color';
     for (let d = 1; d <= 9; d++) {
       const b = document.createElement('button');
-      if (color) { b.style.background = COLORS[d]; b.innerHTML = '&nbsp;'; }
-      else { b.textContent = d; if (d > P.digits) b.disabled = true; }
-      b.onclick = () => applyDigit(st.entry, d);
+      b.dataset.d = d;
+      b.onmousedown = e => e.preventDefault();   // keep keyboard focus on the grid
+      b.onclick = e => applyDigit(entryFor(e.shiftKey, e.ctrlKey || e.metaKey || e.altKey), d);
       box.appendChild(b);
     }
+    paintEntry();
+  }
+  function paintEntry() {
+    const m = liveEntry(), color = m === 'color', pen = m === 'pen';
+    document.querySelectorAll('#entryModes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+    const box = $('numpad'); box.className = 'numpad m-' + m;
+    box.querySelectorAll('button').forEach(b => {
+      const d = +b.dataset.d;
+      b.classList.toggle('cur', pen && d === st.penColor);
+      if (color) { b.style.background = COLORS[d]; b.innerHTML = '&nbsp;'; b.disabled = false; }
+      else if (pen) { b.style.background = ''; b.innerHTML = `<span class="pensw" style="background:${PEN[d]}"></span>`; b.disabled = false; }
+      else { b.style.background = ''; b.textContent = d; b.disabled = d > P.digits; }
+    });
+    $('btnDel').textContent = st.entry === 'pen' ? 'Clear pen' : 'Delete';
   }
   function updatePanels() {
     const set = st.mode === 'set';
@@ -993,6 +1143,7 @@
   function setMode(m) {
     if (st.mode === m) return;
     st.mode = m; st.sel.clear(); st.selItem = null; st.overlay = null; st.logic = null; st.hint = null; st.path = null; st.wrong.clear();
+    setPaused(false);
     if (m === 'solve') { timerRun(true); checkSolved(); } else timerRun(false);
     st.showTC = st.tcPref[m]; $('chkTC').checked = st.showTC;
     save(); updatePanels(); buildNumpad(); scheduleTC(); render(); out('');
@@ -1000,12 +1151,13 @@
   $('modeSet').onclick = () => setMode('set');
   $('modeSolve').onclick = () => setMode('solve');
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
-  document.querySelectorAll('#entryModes button').forEach(b => b.onclick = () => setEntry(b.dataset.m));
+  document.querySelectorAll('#entryModes button').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => setEntry(b.dataset.m); });
   $('btnDel').onclick = clearCells;
-  $('btnPause').onclick = () => timerRun(!st.timer.running);
+  $('btnPause').onclick = () => setPaused(!st.paused);
+  $('btnResume').onclick = () => { setPaused(false); svg.focus({ preventScroll: true }); };
   $('btnRestart').onclick = async () => {
     if (!(await ask('Clear all your digits, marks and colours and restart the timer?'))) return;
-    commit(); st.sol = blankSol(); st.timer = { acc: 0, since: 0, running: false }; st.solved = false; timerRun(true); solveChanged();
+    setPaused(false); commit(); st.sol = blankSol(); st.timer = { acc: 0, since: 0, running: false }; st.solved = false; timerRun(true); solveChanged();
   };
   $('inTitle').oninput = e => { P.title = e.target.value; save(); render(); };
   $('inAuthor').oninput = e => { P.author = e.target.value; save(); render(); };
@@ -1014,6 +1166,7 @@
 
   function loadPuzzle(p, mode) {
     if (st.mode === 'set') commit();
+    setPaused(false);
     P = normalize(p); st.sol = blankSol(); st.selItem = null; st.sel.clear();
     st.timer = { acc: 0, since: 0, running: false }; st.solved = false; st.undo.solve = []; st.redo.solve = [];
     puzzleChanged();
@@ -1139,7 +1292,7 @@
         const saved = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem(OLD_STORE) || 'null');
         if (saved && saved.P) {
           P = normalize(saved.P);
-          if (saved.sol && saved.sol.values && saved.sol.values.length === NC()) st.sol = saved.sol; else st.sol = blankSol();
+          if (saved.sol && saved.sol.values && saved.sol.values.length === NC()) st.sol = fixSol(saved.sol); else st.sol = blankSol();
           if (saved.tool && tdef(saved.tool)) st.tool = saved.tool;
           buildTools();
           if (saved.mode === 'solve') { st.mode = 'set'; setMode('solve'); }
