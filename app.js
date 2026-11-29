@@ -701,16 +701,34 @@
   }
 
   // ---------- keyboard ----------
-  function trackMods(e) {
-    const s = !!e.shiftKey, c = !!(e.ctrlKey || e.metaKey || e.altKey);
+  function setHeld(s, c) {
     if (s === held.shift && c === held.ctrl) return;
     held.shift = s; held.ctrl = c; paintEntry();
+  }
+  // With NumLock on, Windows wraps Shift+numpad in a fake Shift release (before the key) and press (after it),
+  // and the numpad key arrives as End, ArrowDown, …. So a Shift release is only believed after a short wait,
+  // and Shift counts as held while such a numpad key is down.
+  const isPadNav = e => /^Numpad\d$/.test(e.code || '') && !/^\d$/.test(e.key || '');
+  let shiftDoubt = 0;   // 0: trust events; -1: numpad key down under Shift; else: timer for a pending Shift release
+  const endDoubt = () => { if (shiftDoubt > 0) clearTimeout(shiftDoubt); shiftDoubt = 0; };
+  function trackMods(e) {
+    const c = !!(e.ctrlKey || e.metaKey || e.altKey);
+    if (e.type === 'keyup' && (e.key === 'Shift' || (isPadNav(e) && shiftDoubt))) {
+      endDoubt();
+      shiftDoubt = setTimeout(() => { shiftDoubt = 0; setHeld(false, held.ctrl); }, 80);
+      return setHeld(held.shift, c);
+    }
+    let s = !!e.shiftKey;
+    if (e.type === 'keydown' && isPadNav(e)) { endDoubt(); shiftDoubt = -1; s = true; }
+    else if (e.type === 'keydown') endDoubt();          // any other key (the real or fake Shift press included) tells the truth
+    else if (shiftDoubt) s = held.shift;                // pointer events in between may report the faked state
+    setHeld(s, c);
   }
   document.addEventListener('keydown', trackMods, true);
   document.addEventListener('keyup', trackMods, true);
   window.addEventListener('pointermove', trackMods, true);
   window.addEventListener('pointerdown', trackMods, true);
-  window.addEventListener('blur', () => trackMods({}));
+  window.addEventListener('blur', () => { endDoubt(); setHeld(false, false); });
   document.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
