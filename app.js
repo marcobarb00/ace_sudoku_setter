@@ -1253,7 +1253,7 @@
   const EXAMPLES = {
     hh() {
       const p = SV.newPuzzle(9);
-      p.title = 'Heaps and Hypercubes'; p.author = '';
+      p.title = 'Xor hammer'; p.author = 'merk';
       ['r4c4 r4c5 r4c6 r5c6 r5c5 r5c4 r6c4 r6c5 r6c6', 'r7c3 r6c3 r7c4 r7c5 r8c4 r8c5 r8c6', 'r4c3 r3c4 r2c5 r2c4 r1c5',
         'r2c8 r3c8 r2c9 r3c9 r4c8 r5c7', 'r1c8 r1c7 r2c7 r3c6 r4c7', 'r8c3 r8c2 r9c2 r8c1 r7c2 r6c2 r5c2', 'r5c1 r4c2 r3c2 r2c3 r3c3', 'r9c7 r9c8 r8c8 r7c9 r6c9']
         .forEach(s => p.items.push({ type: 'hamming', cells: cellsOf(s, 9) }));
