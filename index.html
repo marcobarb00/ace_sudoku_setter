@@ -164,6 +164,10 @@
       <textarea id="spUrl" rows="5" readonly class="mono"></textarea>
       <div id="spMsg" class="out cmsg"></div>
       <div class="row end"><button type="button" id="spCopy">Copy link</button><button type="button" id="spOpen" class="accent">Open in SudokuPad</button></div>
+      <h4>Short link</h4>
+      <p class="muted">A link like sudokupad.app/abc123, for which SudokuPad keeps the puzzle on its server. <b>Create short link</b> asks SudokuPad for one (this sends the puzzle to SudokuPad). Or open the puzzle in SudokuPad, choose Settings → Import/Export → Create Short URL, and paste the link here.</p>
+      <div class="row"><input id="spShort" placeholder="https://sudokupad.app/…" autocomplete="off" spellcheck="false"><button type="button" class="spMake">Create short link</button><button type="button" data-copy="spShort">Copy</button></div>
+      <div id="spShortMsg" class="out cmsg"></div>
     </div>
     <div data-pane="lmd" hidden>
       <p class="muted">Everything for a new entry in the Logic Masters puzzle portal.</p>
@@ -182,6 +186,7 @@
       <div class="row"><input id="lmTitle" readonly placeholder="(no title)"><button type="button" data-copy="lmTitle">Copy</button></div>
       <textarea id="lmHtml" rows="8" readonly class="mono"></textarea>
       <div class="row center"><label class="chk"><input type="checkbox" id="lmLink" checked> Link to SudokuPad</label><span class="grow"></span><button type="button" data-copy="lmHtml">Copy text</button></div>
+      <div class="row center"><span id="lmLinkNote" class="out cmsg grow"></span><button type="button" class="spMake">Create short link</button></div>
       <h4>4. Solution code</h4>
       <div id="lmMsg" class="out cmsg"></div>
       <div class="row center"><label class="inl">Digits of <select id="lmCodeA"></select></label><label class="inl">and <select id="lmCodeB"></select></label></div>

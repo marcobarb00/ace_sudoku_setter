@@ -79,6 +79,9 @@
     const used = new Set(items.map(it => it && it.type));
     for (const ex of SV.CUSTOM_EXAMPLES) if (used.has(ex.id) && !custom.some(x => x.id === ex.id)) custom.push(SV.cleanCustom(ex));
     q.custom = custom;
+    // a SudokuPad short link, with the fingerprint of the puzzle it was made for
+    const sl = p.spLink;
+    if (sl && EXPORT.isSudokuPadUrl(sl.url) && typeof sl.sig === 'string') q.spLink = { url: sl.url.trim(), sig: sl.sig.slice(0, 16) };
     SV.setCustom(custom);
     q.items = items.map(it => cleanItem(it, q.size * q.size)).filter(Boolean);
     return q;
@@ -1970,6 +1973,7 @@ ${examples.join('\n\n')}`;
     document.querySelectorAll('#dlgExport [data-pane]').forEach(el => { el.hidden = el.dataset.pane !== t; });
     if (t === 'spad') refreshSpad();
     if (t === 'lmd') { refreshLmdImage(); refreshLmd(); }
+    if (t !== 'json') showShort();
   }
   // The solution is worked out once per version of the puzzle: SudokuPad checks it, Logic Masters needs a code from it.
   async function exportSolution() {
@@ -1988,7 +1992,8 @@ ${examples.join('\n\n')}`;
     : s.timedOut ? '<span class="bad">The solver timed out, so uniqueness is unknown.</span>'
     : s.count === 0 ? '<span class="bad">The puzzle has no solution.</span>'
     : '<span class="bad">The puzzle has more than one solution.</span>';
-  const spadUrl = s => EXPORT.sudokuPadUrl(P, { lineW: LINE_W, customWidth: CW, solution: s && s.unique ? s.solution : null });
+  const spadOpts = s => ({ lineW: LINE_W, customWidth: CW, solution: s && s.unique ? s.solution : null });
+  const spadUrl = s => EXPORT.sudokuPadUrl(P, spadOpts(s));
 
   async function refreshSpad() {
     $('spUrl').value = spadUrl(null); $('spMsg').innerHTML = solNote(null);
@@ -1998,6 +2003,42 @@ ${examples.join('\n\n')}`;
     $('spMsg').innerHTML = solNote(s, 'Unique solution: SudokuPad will tell solvers when they have solved it.') +
       (s.unique ? '' : ' The link works, but SudokuPad won\'t check the answer.');
   }
+  // A short link is kept with the puzzle along with the fingerprint of the puzzle it was made for:
+  // after an edit it would open the old version, so it is flagged and the Logic Masters text uses the long link.
+  const shortState = () => !P.spLink ? 'none' : P.spLink.sig === EXPORT.puzzleSig(P) ? 'ok' : 'stale';
+  function showShort(msg) {
+    const stt = shortState();
+    if (document.activeElement !== $('spShort')) $('spShort').value = P.spLink ? P.spLink.url : '';
+    $('spShortMsg').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> Short link for the puzzle as it is now.'
+      : stt === 'stale' ? '<span class="bad">You have changed the puzzle since this short link was made, so it opens the old version. Create a new one.</span>' : '');
+    $('lmLinkNote').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> The text links to the short link.'
+      : stt === 'stale' ? '<span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
+      : 'The text uses the long link.');
+  }
+  $('spShort').addEventListener('input', () => {
+    const v = $('spShort').value.trim();
+    if (v && !EXPORT.isSudokuPadUrl(v)) return showShort('<span class="bad">That isn\'t a SudokuPad link: it should start with https://sudokupad.app/</span>');
+    if (v) P.spLink = { url: v, sig: EXPORT.puzzleSig(P) }; else delete P.spLink;
+    save(); showShort();
+  });
+  async function makeShortLink() {
+    const btns = document.querySelectorAll('#dlgExport .spMake');
+    btns.forEach(b => { b.disabled = true; });
+    try {
+      showShort('Checking the solution…');
+      const s = await exportSolution();
+      if (!s) { showShort(); return; }
+      showShort('Asking SudokuPad for a short link…');
+      const sig = EXPORT.puzzleSig(P), url = await EXPORT.createShortLink(P, spadOpts(s));
+      P.spLink = { url, sig }; save();
+      $('spShort').value = url;
+    } catch (e) {
+      return showShort(`<span class="bad">Couldn't create a short link (${esc(e.message)}). Make one in SudokuPad instead: Open in SudokuPad, then Settings → Import/Export → Create Short URL, and paste it in the SudokuPad tab.</span>`);
+    } finally { btns.forEach(b => { b.disabled = false; }); }
+    showShort();
+    if (ex.tab === 'lmd') refreshLmd();
+  }
+  document.querySelectorAll('#dlgExport .spMake').forEach(b => { b.onclick = makeShortLink; });
   $('spCopy').onclick = () => copyFrom($('spCopy'), $('spUrl').value, $('spUrl'));
   $('spOpen').onclick = () => window.open($('spUrl').value, '_blank', 'noopener');
 
@@ -2022,7 +2063,8 @@ ${examples.join('\n\n')}`;
   async function refreshLmd() {
     const s = ex.solKey === JSON.stringify(P) ? ex.sol : null;
     $('lmTitle').value = P.title || '';
-    $('lmHtml').value = EXPORT.lmdHtml(P, { imageId: $('lmImgId').value, link: $('lmLink').checked ? spadUrl(s) : '' });
+    const link = shortState() === 'ok' ? P.spLink.url : spadUrl(s);
+    $('lmHtml').value = EXPORT.lmdHtml(P, { imageId: $('lmImgId').value, link: $('lmLink').checked ? link : '' });
     $('lmMsg').innerHTML = solNote(s, 'Unique solution.') + (s && !s.unique ? ' Logic Masters expects exactly one solution.' : '') +
       (s && s.timedOut && s.solution ? ' The code below is from the solution it found.' : '');
     const parts = [$('lmCodeA').value, $('lmCodeB').value].filter(Boolean);

@@ -210,7 +210,30 @@ const EXPORT = (() => {
     for (const key of ['lines', 'arrows', 'underlays', 'overlays']) if (!out[key].length) delete out[key];
     return out;
   }
-  const sudokuPadUrl = (P, opts) => 'https://sudokupad.app/?puzzleid=scl' + encodeURIComponent(lzBase64(JSON.stringify(toSCL(P, opts))));
+  // the puzzle id SudokuPad uses ('scl' + compressed puzzle), and the link that opens it
+  const sudokuPadId = (P, opts) => 'scl' + lzBase64(JSON.stringify(toSCL(P, opts)));
+  const sudokuPadUrl = (P, opts) => 'https://sudokupad.app/?puzzleid=' + encodeURIComponent(sudokuPadId(P, opts));
+
+  // Short links (sudokupad.app/abc123): SudokuPad stores the puzzle on its server and the link holds only an id.
+  // This asks the same server address SudokuPad's own "Create Short URL" button uses. It isn't a documented
+  // API, so it can stop working; a short link made in SudokuPad can always be pasted instead.
+  const SHORT_API = 'https://sudokupad.app/admin/createlink';
+  async function createShortLink(P, opts) {
+    // sent as plain text, as SudokuPad does, so the browser sends it without a CORS preflight
+    const res = await fetch(SHORT_API, { method: 'POST', body: JSON.stringify({ puzzle: sudokuPadId(P, opts) }) });
+    if (res.status !== 200) throw new Error('SudokuPad answered ' + res.status);
+    const data = await res.json();
+    if (!data || typeof data.shortid !== 'string' || !/^[\w-]{1,64}$/.test(data.shortid)) throw new Error('unexpected answer from SudokuPad');
+    return 'https://sudokupad.app/' + data.shortid;
+  }
+  const isSudokuPadUrl = s => /^https?:\/\/(www\.)?sudokupad\.app\/[^\s<>"']+$/.test(String(s || '').trim()) && String(s).length <= 300;
+  // A fingerprint of the puzzle, to tell whether a short link was made for the puzzle as it is now.
+  function puzzleSig(P) {
+    const str = JSON.stringify(Object.assign({}, P, { spLink: undefined }));
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  }
 
   // ---------- Logic Masters ----------
   const escHtml = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -235,5 +258,5 @@ const EXPORT = (() => {
     return { code: code.join(''), en: cap(en.join(', then ')) + '.', de: cap(de.join(', dann ')) + '.' };
   }
 
-  return { lzBase64, toSCL, sudokuPadUrl, lmdHtml, solutionCode };
+  return { lzBase64, toSCL, sudokuPadId, sudokuPadUrl, createShortLink, isSudokuPadUrl, puzzleSig, lmdHtml, solutionCode };
 })();
