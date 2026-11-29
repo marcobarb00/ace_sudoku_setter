@@ -214,18 +214,7 @@ const EXPORT = (() => {
   const sudokuPadId = (P, opts) => 'scl' + lzBase64(JSON.stringify(toSCL(P, opts)));
   const sudokuPadUrl = (P, opts) => 'https://sudokupad.app/?puzzleid=' + encodeURIComponent(sudokuPadId(P, opts));
 
-  // Short links (sudokupad.app/abc123): SudokuPad stores the puzzle on its server and the link holds only an id.
-  // This asks the same server address SudokuPad's own "Create Short URL" button uses. It isn't a documented
-  // API, so it can stop working; a short link made in SudokuPad can always be pasted instead.
-  const SHORT_API = 'https://sudokupad.app/admin/createlink';
-  async function createShortLink(P, opts) {
-    // sent as plain text, as SudokuPad does, so the browser sends it without a CORS preflight
-    const res = await fetch(SHORT_API, { method: 'POST', body: JSON.stringify({ puzzle: sudokuPadId(P, opts) }) });
-    if (res.status !== 200) throw new Error('SudokuPad answered ' + res.status);
-    const data = await res.json();
-    if (!data || typeof data.shortid !== 'string' || !/^[\w-]{1,64}$/.test(data.shortid)) throw new Error('unexpected answer from SudokuPad');
-    return 'https://sudokupad.app/' + data.shortid;
-  }
+  // A short link (sudokupad.app/abc123), made in SudokuPad and pasted into the export dialog
   const isSudokuPadUrl = s => /^https?:\/\/(www\.)?sudokupad\.app\/[^\s<>"']+$/.test(String(s || '').trim()) && String(s).length <= 300;
   // A fingerprint of the puzzle, to tell whether a short link was made for the puzzle as it is now.
   function puzzleSig(P) {
@@ -258,5 +247,5 @@ const EXPORT = (() => {
     return { code: code.join(''), en: cap(en.join(', then ')) + '.', de: cap(de.join(', dann ')) + '.' };
   }
 
-  return { lzBase64, toSCL, sudokuPadId, sudokuPadUrl, createShortLink, isSudokuPadUrl, puzzleSig, lmdHtml, solutionCode };
+  return { lzBase64, toSCL, sudokuPadId, sudokuPadUrl, isSudokuPadUrl, puzzleSig, lmdHtml, solutionCode };
 })();

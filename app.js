@@ -2010,10 +2010,10 @@ ${examples.join('\n\n')}`;
     const stt = shortState();
     if (document.activeElement !== $('spShort')) $('spShort').value = P.spLink ? P.spLink.url : '';
     $('spShortMsg').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> Short link for the puzzle as it is now.'
-      : stt === 'stale' ? '<span class="bad">You have changed the puzzle since this short link was made, so it opens the old version. Create a new one.</span>' : '');
+      : stt === 'stale' ? '<span class="bad">You have changed the puzzle since this short link was made, so it opens the old version. Make a new one in SudokuPad and paste it here.</span>' : '');
     $('lmLinkNote').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> The text links to the short link.'
       : stt === 'stale' ? '<span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
-      : 'The text uses the long link.');
+      : 'The text uses the long link. To use a short one, paste it in the SudokuPad tab.');
   }
   $('spShort').addEventListener('input', () => {
     const v = $('spShort').value.trim();
@@ -2021,24 +2021,6 @@ ${examples.join('\n\n')}`;
     if (v) P.spLink = { url: v, sig: EXPORT.puzzleSig(P) }; else delete P.spLink;
     save(); showShort();
   });
-  async function makeShortLink() {
-    const btns = document.querySelectorAll('#dlgExport .spMake');
-    btns.forEach(b => { b.disabled = true; });
-    try {
-      showShort('Checking the solution…');
-      const s = await exportSolution();
-      if (!s) { showShort(); return; }
-      showShort('Asking SudokuPad for a short link…');
-      const sig = EXPORT.puzzleSig(P), url = await EXPORT.createShortLink(P, spadOpts(s));
-      P.spLink = { url, sig }; save();
-      $('spShort').value = url;
-    } catch (e) {
-      return showShort(`<span class="bad">Couldn't create a short link (${esc(e.message)}). Make one in SudokuPad instead: Open in SudokuPad, then Settings → Import/Export → Create Short URL, and paste it in the SudokuPad tab.</span>`);
-    } finally { btns.forEach(b => { b.disabled = false; }); }
-    showShort();
-    if (ex.tab === 'lmd') refreshLmd();
-  }
-  document.querySelectorAll('#dlgExport .spMake').forEach(b => { b.onclick = makeShortLink; });
   $('spCopy').onclick = () => copyFrom($('spCopy'), $('spUrl').value, $('spUrl'));
   $('spOpen').onclick = () => window.open($('spUrl').value, '_blank', 'noopener');
 
