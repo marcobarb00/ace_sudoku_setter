@@ -51,7 +51,8 @@
           <button data-m="normal" class="on" title="Z">Digit</button>
           <button data-m="corner" title="X / hold Shift">Corner</button>
           <button data-m="center" title="C / hold Ctrl">Centre</button>
-          <button data-m="color" title="V">Colour</button>
+          <button data-m="color" title="V / hold Ctrl+Shift">Colour</button>
+          <button data-m="pen" title="B">Pen</button>
         </div>
         <div id="numpad" class="numpad"></div>
         <div class="row"><button id="btnDel" class="wide">Delete</button></div>
@@ -62,10 +63,11 @@
       </section>
       <section class="help">
         <h3>Keys</h3>
-        <p><kbd>1–9</kbd> digit · <kbd>Shift</kbd>+digit corner · <kbd>Ctrl</kbd>/<kbd>Alt</kbd>+digit centre<br>
-        <kbd>Z X C V</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clears one layer: digit, then corner, then centre marks<br>
+        <p><kbd>1–9</kbd> digit · <kbd>Shift</kbd>+digit corner · <kbd>Ctrl</kbd>/<kbd>Alt</kbd>+digit centre · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+digit colour (a cell can hold several)<br>
+        <kbd>Z X C V B</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clears one layer: digit, then corner, then centre marks<br>
         <kbd>Shift</kbd>/<kbd>Ctrl</kbd>-click the numpad for corner/centre marks<br>
-        Drag to select, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to add, double-click selects matching digits. Arrow keys move.</p>
+        Drag to select, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to add, double-click selects matching digits or colours. Arrow keys move.<br>
+        Pen: drag from a cell centre to draw between centres, from a grid corner to draw along grid lines; draw over a line or right-drag to erase. Digits pick the pen colour.</p>
       </section>
     </div>
   </aside>
