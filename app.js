@@ -38,7 +38,7 @@
     mode: 'set', tool: 'given', sel: new Set(), selItem: null, entry: 'normal',
     sol: null, showTC: true, tcPref: { set: true, solve: false }, showConf: true, tc: null, tcBusy: false,
     undo: { set: [], solve: [] }, redo: { set: [], solve: [] },
-    hint: null, wrong: new Set(), overlay: null, logic: null, drag: null,
+    hint: null, path: null, autoRemove: true, wrong: new Set(), overlay: null, logic: null, drag: null,
     timer: { acc: 0, since: 0, running: false }, solved: false
   };
   let model = null;
@@ -80,7 +80,7 @@
   function redo() { const r = st.redo[st.mode]; if (!r.length) return; st.undo[st.mode].push(snapshot()); restore(r.pop()); }
 
   function puzzleChanged() {
-    model = null; st.overlay = null; st.logic = null; st.hint = null; st.wrong.clear();
+    model = null; st.overlay = null; st.logic = null; st.hint = null; st.path = null; st.wrong.clear();
     if (st.sol.values.length !== NC()) st.sol = blankSol();
     if (st.selItem && !P.items.includes(st.selItem)) st.selItem = null;
     save(); scheduleTC(); render(); updatePanels();
@@ -282,6 +282,10 @@
     // true-candidate dead cells
     const tc = st.showTC && st.tc && !st.tc.error ? st.tc : null;
     if (tc && !tc.timedOut) for (let i = 0; i < NN; i++) if (!tc.found[i]) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ff3b3b" fill-opacity=".16"/>`); }
+    // hint / solve-path step: the cells it is about
+    const hs = st.hint && st.hint.step, hl2 = hs && st.hint.level >= 2;
+    if (hs) for (const i of hs.area) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#4f9cf0" fill-opacity=".18"/>`); }
+    const hPlace = new Map(hl2 ? hs.place : []), hElim = new Map(hl2 ? hs.elim : []);
     // selection
     for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
     // shading items & cell marks below lines
@@ -329,6 +333,21 @@
         o.push(`<text x="${cx}" y="${cy + .21 * S}" font-size="${.58 * S}" text-anchor="middle" class="${cls}">${v}</text>`);
         continue;
       }
+      // a shown step: the digit it places (green) or the candidates it removes (red)
+      if (hPlace.has(i)) {
+        o.push(`<circle cx="${cx}" cy="${cy}" r="${.4 * S}" fill="#1f8a4c" fill-opacity=".1" stroke="#1f8a4c" stroke-width="2"/>`);
+        o.push(`<text x="${cx}" y="${cy + .19 * S}" font-size="${.5 * S}" text-anchor="middle" class="hp">${hPlace.get(i)}</text>`);
+        continue;
+      }
+      if (hElim.has(i)) {
+        const gone = hElim.get(i);
+        for (const dg of SV.DIG[st.hint.cand[i]]) {
+          const k = dg - 1, px = x + S * (.2 + .3 * (k % 3)), py = y + S * (.27 + .3 * Math.floor(k / 3)), x1 = gone & (1 << dg);
+          if (x1) o.push(`<circle cx="${px}" cy="${py - .07 * S}" r="${.12 * S}" fill="#d62828" fill-opacity=".15"/>`);
+          o.push(`<text x="${px}" y="${py}" font-size="${.2 * S}" text-anchor="middle" class="${x1 ? 'hx' : 'hk'}">${dg}</text>`);
+        }
+        continue;
+      }
       if (st.overlay && st.overlay[i]) { o.push(`<text x="${cx}" y="${cy + .19 * S}" font-size="${.5 * S}" text-anchor="middle" class="ov">${st.overlay[i]}</text>`); continue; }
       const mask = lg ? lg[i] : tc ? tc.found[i] : 0;
       if (lg || tc) {
@@ -348,8 +367,8 @@
       const ce = SV.DIG[st.sol.center[i]].join('');
       if (ce) { const fs = ce.length <= 4 ? .26 : ce.length <= 6 ? .2 : .16; o.push(`<text x="${cx}" y="${cy + fs * S * .36}" font-size="${fs * S}" text-anchor="middle" class="pm">${ce}</text>`); }
     }
-    if (st.hint != null) { const [cx, cy] = ctr(st.hint.cell); o.push(`<circle cx="${cx}" cy="${cy}" r="${.44 * S}" fill="none" stroke="#ff7a00" stroke-width="3.5"/>`); }
     if (st.selItem && st.mode === 'set') o.push(highlightSvg(st.selItem));
+    $('btnHint').textContent = st.hint && solving && !st.hint.broken ? (st.hint.level === 1 ? 'Show step' : 'Apply step') : 'Hint';
     svg.innerHTML = o.join('');
     renderStatus(bad);
     $('pTitle').textContent = P.title || 'Untitled puzzle';
@@ -371,7 +390,7 @@
       }
     }
     if (bad && bad.size) parts.push(`<b class="bad">${bad.size} cell${bad.size > 1 ? 's' : ''} break a rule</b>`);
-    if (st.logic) parts.push('<span>Showing logic-pass candidates (purple)</span>');
+    if (st.logic) parts.push('<span>Showing solve-path candidates (purple)</span>');
     if (st.overlay) parts.push('<span>Showing a solution (grey)</span>');
     el.innerHTML = parts.join(' · ');
   }
@@ -693,6 +712,7 @@
     if (mode === 'normal') {
       const all = cells.every(i => sol.values[i] === d);
       cells.forEach(i => sol.values[i] = all ? 0 : d);
+      if (!all && st.autoRemove) cells.forEach(i => clearSeen(i, d));
     } else {
       const arr = sol[mode], bit = 1 << d, open = cells.filter(i => !sol.values[i]);
       if (!open.length) { st.undo.solve.pop(); return; }
@@ -700,6 +720,11 @@
       open.forEach(i => arr[i] = all ? arr[i] & ~bit : arr[i] | bit);
     }
     solveChanged();
+  }
+  // auto-remove: a placed digit takes itself out of the pencil marks of every cell it sees
+  function clearSeen(cell, d) {
+    const sol = st.sol;
+    for (const [c, m] of SV.seenElims(getModel(), cell, d)) if (!digitAt(c)) { sol.center[c] &= ~m; sol.corner[c] &= ~m; }
   }
   function clearCells() {
     const sol = st.sol, sel = [...st.sel]; if (!sel.length) return;
@@ -761,36 +786,77 @@
       commit(); r.solution.forEach((v, i) => { if (!P.givens[i]) st.sol.values[i] = v; }); solveChanged(); out('Filled in a solution. ' + uniq);
     } else { st.overlay = r.solution; st.logic = null; render(); out('Showing a solution in grey (any edit hides it). ' + uniq); }
   };
-  $('btnLogic').onclick = async () => {
-    const r = await jobCh.run('logic', {}, null);
+  // A step from the solver: tech (technique name), hint (where to look), text (what and why),
+  // area (cells it's about), place [[cell, digit]], elim [[cell, mask]], chain (what-if steps).
+  const chainHtml = s => s.chain ? `<ol class="chain">${s.chain.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : '';
+  const stepHtml = s => `<b>${esc(s.tech)}</b>: ${esc(s.text)}${chainHtml(s)}`;
+  $('btnPath').onclick = async () => {
+    out('Working out a solve path…');
+    const r = await jobCh.run('path', { timeLimit: 30000 }, null);
     if (r.cancelled) return;
-    if (!r.ok) return out('<b>Contradiction</b>: propagation alone shows the puzzle is broken.');
-    const solved = r.cand.filter(m => SV.POP[m] === 1).length, givens = P.givens.filter(v => v).length;
-    st.logic = r.cand; st.overlay = null; render();
-    out(`Logic pass (no guessing: singles, subsets and each rule's own deductions) places <b>${solved - givens}</b> more cell${solved - givens === 1 ? '' : 's'}, ${solved}/${NC()} total. Purple marks show what's left. Any edit hides them.` +
-      (solved === NC() ? ' <b>Solves completely.</b>' : ''));
+    if (r.error) return out('Error: ' + esc(r.error));
+    const steps = r.steps, last = steps[steps.length - 1], counts = {};
+    steps.forEach(s => { counts[s.tech] = (counts[s.tech] || 0) + 1; });
+    st.path = r; st.hint = null; st.overlay = null; st.logic = r.solved ? null : r.end; render();
+    const head = last && last.broken ? `<b>Contradiction</b> at step ${steps.length}: the puzzle is broken.`
+      : r.solved ? `<b>Solves</b> in ${steps.length} steps, no guessing.`
+      : r.timedOut ? `Timed out after ${steps.length} step${steps.length === 1 ? '' : 's'}.`
+      : `<b>Stuck</b> after ${steps.length} step${steps.length === 1 ? '' : 's'}: none of the techniques applies. Purple marks show what's left.`;
+    const used = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ×${v}`).join(', ');
+    out(head + (used ? `<div class="muted">${used}</div>` : '') +
+      (steps.length ? `<ol class="path">${steps.map((s, k) => `<li data-k="${k}">${stepHtml(s)}</li>`).join('')}</ol><div class="muted">Click a step to see the grid just before it.</div>` : ''));
+    $('solverOut').querySelectorAll('ol.path > li').forEach(li => { li.onclick = () => showPathStep(+li.dataset.k, li); });
   };
+  function showPathStep(k, li) {
+    if (!st.path) return;
+    const s = st.path.steps[k];
+    st.logic = s.before; st.overlay = null; st.hint = { step: s, cand: s.before, level: 2 };
+    $('solverOut').querySelectorAll('ol.path > li.on').forEach(e => e.classList.remove('on'));
+    li.classList.add('on'); render();
+  }
+  // Hint, in three presses: where to look, the step itself, then apply it.
+  // It works from the player's own centre marks (basic candidates where a cell has none).
   $('btnHint').onclick = async () => {
-    if (st.hint && digitAt(st.hint.cell) === 0) {
-      commit(); const h = st.hint; st.sol.values[h.cell] = h.digit; st.sol.center[h.cell] = 0; st.sol.corner[h.cell] = 0;
-      solveChanged(); out(`Placed ${h.digit} in ${cellName(h.cell)}.`); return;
+    const h = st.hint;
+    if (h && !h.broken && h.level === 1) {
+      h.level = 2; render();
+      return out(stepHtml(h.step) + ` <span class="muted">Press <i>Apply step</i> to ${h.step.place.length ? 'place the green digit' : 'remove the red candidates'}.</span>`);
     }
-    const r = await jobCh.run('logic', {}, solverValues());
+    if (h && !h.broken && h.level === 2) return applyHint(h);
+    out('Looking for the next step…');
+    const r = await jobCh.run('step', { marks: st.sol.center.slice(), check: true, timeLimit: 15000 }, solverValues());
     if (r.cancelled) return;
-    if (!r.ok) return out('<b>Something is wrong</b>: your digits contradict the rules. Try <i>Check</i>.');
-    let best = -1;
-    for (let i = 0; i < NC(); i++) if (!digitAt(i) && SV.POP[r.cand[i]] === 1) { best = i; break; }
-    if (best < 0) return out('No cell is forced by simple propagation. Use colouring or pencil marks, or turn on true candidates.');
-    st.hint = { cell: best, digit: SV.DIG[r.cand[best]][0] }; render();
-    out(`Look at <b>${cellName(best)}</b>: it can be placed now. Press Hint again to fill it.`);
+    if (r.error) return out('Error: ' + esc(r.error));
+    st.wrong.clear(); st.hint = null;
+    if (r.mistakes) {
+      const { digits, marks } = r.mistakes, parts = [];
+      [...digits, ...marks].forEach(i => st.wrong.add(i)); render();
+      if (digits.length) parts.push(`${digits.length} of your digits ${digits.length === 1 ? 'is' : 'are'} wrong`);
+      if (marks.length) parts.push(`the centre marks in ${marks.map(cellName).join(', ')} leave out the correct digit`);
+      return out(`<b>Fix this first</b>: ${parts.join(', and ')} (shaded red). Hints follow your own pencil marks, so from here they would go wrong.` +
+        (digits.length && marks.length ? ' If a wrong digit auto-removed those marks, Undo brings them back.' : ''));
+    }
+    if (!r.step) { render(); return out('No step found. Hints know singles, each rule\'s own logic, pointing, pairs, triples and quads, and short what-ifs; this position needs something deeper.'); }
+    st.hint = { step: r.step, cand: r.cand, level: r.step.broken ? 2 : 1, broken: !!r.step.broken }; render();
+    if (r.step.broken) return out(`<b>Something is wrong</b>: ${esc(r.step.text)} Check your digits and pencil marks.`);
+    out(`<b>${esc(r.step.tech)}</b>: ${esc(r.step.hint)} <span class="muted">Press <i>Show step</i> for the details.</span>`);
   };
-  $('btnFill').onclick = async () => {
-    const r = await jobCh.run('logic', {}, solverValues());
-    if (r.cancelled) return;
-    if (!r.ok) return out('<b>Your digits contradict the rules</b>, so candidates can\'t be filled.');
+  function applyHint(h) {
+    const s = h.step, sol = st.sol;
     commit();
-    for (let i = 0; i < NC(); i++) if (!digitAt(i)) { st.sol.center[i] = r.cand[i]; st.sol.corner[i] = 0; }
-    solveChanged(); out('Filled centre marks with the candidates left after a logic pass.');
+    for (const [c, m] of s.elim) if (!digitAt(c)) sol.center[c] = h.cand[c] & ~m;
+    for (const [c, v] of s.place) { sol.values[c] = v; sol.center[c] = 0; sol.corner[c] = 0; if (st.autoRemove) clearSeen(c, v); }
+    solveChanged();
+    out(`Done. ${esc(s.text)} <span class="muted">Press <i>Hint</i> for the next step.</span>`);
+  }
+  // Basic candidates only: what the placed digits rule out. The rest is left to the solver (or a hint).
+  $('btnFill').onclick = () => {
+    const vals = []; for (let i = 0; i < NC(); i++) vals.push(digitAt(i));
+    const bc = SV.basicCand(getModel(), vals);
+    commit();
+    for (let i = 0; i < NC(); i++) if (!vals[i]) { st.sol.center[i] = bc[i]; st.sol.corner[i] = 0; }
+    solveChanged();
+    out('Filled centre marks with every digit that isn\'t already placed in a cell it sees (same row, column, box or no-repeat cage, or a global rule such as anti-knight). Press <i>Hint</i> for the next step.');
   };
   $('btnCheck').onclick = async () => {
     out('Checking…');
@@ -806,6 +872,7 @@
   };
   $('chkTC').onchange = e => { st.showTC = st.tcPref[st.mode] = e.target.checked; scheduleTC(); render(); };
   $('chkConf').onchange = e => { st.showConf = e.target.checked; render(); };
+  $('chkAuto').onchange = e => { st.autoRemove = e.target.checked; };
 
   // ---------- panels ----------
   function icon(id) {
@@ -925,7 +992,7 @@
   // ---------- header actions ----------
   function setMode(m) {
     if (st.mode === m) return;
-    st.mode = m; st.sel.clear(); st.selItem = null; st.overlay = null; st.logic = null; st.hint = null; st.wrong.clear();
+    st.mode = m; st.sel.clear(); st.selItem = null; st.overlay = null; st.logic = null; st.hint = null; st.path = null; st.wrong.clear();
     if (m === 'solve') { timerRun(true); checkSolved(); } else timerRun(false);
     st.showTC = st.tcPref[m]; $('chkTC').checked = st.showTC;
     save(); updatePanels(); buildNumpad(); scheduleTC(); render(); out('');

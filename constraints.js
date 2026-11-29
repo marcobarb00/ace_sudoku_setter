@@ -422,8 +422,12 @@
   SV.buildModel = function (p) {
     const n = p.size, D = p.digits, N = n * n;
     const FULL = ((1 << (D + 1)) - 1) & ~1;
-    const M = { n, D, N, FULL, cons: [], cellCons: [], unary: new Uint16Array(N).fill(FULL) };
+    const M = { n, D, N, FULL, cons: [], cellCons: [], unary: new Uint16Array(N).fill(FULL), unaries: [] };
     const inside = (r, c) => r >= 0 && c >= 0 && r < n && c < n;
+    // every constraint remembers what made it (a house, a global rule or a drawn item), so steps can name it
+    let SRC = null;
+    const add = con => { con.src = SRC; M.cons.push(con); };
+    const house = name => { SRC = { kind: 'house', name }; };
     const rowH = [], colH = [], boxH = [];
     for (let i = 0; i < N; i++) {
       rowH.push(Math.floor(i / n)); colH.push(i % n);
@@ -433,14 +437,14 @@
     const houseOf = [rowH, colH, boxH];
     const X = {
       n, D,
-      alldiff(cells) { if (cells.length > 1) M.cons.push({ k: 0, cells: cells.slice(), full: cells.length === D }); },
+      alldiff(cells) { if (cells.length > 1) add({ k: 0, cells: cells.slice(), full: cells.length === D }); },
       rel(a, b, fn) {
         if (a === b) return;
         const fwd = new Uint16Array(10), rev = new Uint16Array(10);
         for (let x = 1; x <= D; x++) for (let y = 1; y <= D; y++) if (fn(x, y)) { fwd[x] |= 1 << y; rev[y] |= 1 << x; }
-        M.cons.push({ k: 1, cells: [a, b], fwd, rev });
+        add({ k: 1, cells: [a, b], fwd, rev });
       },
-      generic(cells, test) { if (cells.length) M.cons.push({ k: 2, cells: cells.slice(), test }); },
+      generic(cells, test) { if (cells.length) add({ k: 2, cells: cells.slice(), test }); },
       // Runs of a line that stay inside one house: digits there are distinct, so check
       // "distinct + adjacent relation" together (much stronger than pair-by-pair).
       chain(cells, fn) {
@@ -451,7 +455,7 @@
             if (i === cells.length || H[cells[i]] < 0 || H[cells[i]] !== H[cells[start]]) {
               if (H[cells[start]] >= 0 && i - start >= 3) {
                 const run = cells.slice(start, i);
-                M.cons.push({ k: 2, cells: run, natural: true, test: vals => {
+                add({ k: 2, cells: run, natural: true, test: vals => {
                   if (!distinctKnown(vals)) return false;
                   for (let j = 0; j + 1 < vals.length; j++) { const a = vals[j], b = vals[j + 1]; if (a && b && !fn(a, b)) return false; }
                   return true;
@@ -462,7 +466,7 @@
           }
         }
       },
-      unary(cell, fn) { let m = 0; for (let v = 1; v <= D; v++) if (fn(v)) m |= 1 << v; M.unary[cell] &= m; },
+      unary(cell, fn) { let m = 0; for (let v = 1; v <= D; v++) if (fn(v)) m |= 1 << v; M.unary[cell] &= m; M.unaries.push({ cell, mask: m, src: SRC }); },
       regionOf(cell) {
         if (p.squish) { const r = Math.floor(cell / n), c = cell % n; return Math.floor(r / 3) * 3 + Math.floor(c / 3); }
         return p.regions[cell];
@@ -474,17 +478,18 @@
       }
     };
     // houses
-    for (let r = 0; r < n; r++) { const row = []; for (let c = 0; c < n; c++) row.push(r * n + c); X.alldiff(row); }
-    for (let c = 0; c < n; c++) { const col = []; for (let r = 0; r < n; r++) col.push(r * n + c); X.alldiff(col); }
-    if (p.squish) SV.squishBoxes().forEach(b => X.alldiff(b));
+    for (let r = 0; r < n; r++) { const row = []; for (let c = 0; c < n; c++) row.push(r * n + c); house(`row ${r + 1}`); X.alldiff(row); }
+    for (let c = 0; c < n; c++) { const col = []; for (let r = 0; r < n; r++) col.push(r * n + c); house(`column ${c + 1}`); X.alldiff(col); }
+    if (p.squish) SV.squishBoxes().forEach((b, k) => { house(`box ${k + 1}`); X.alldiff(b); });
     else {
-      const groups = {};
+      const groups = {}, boxes = !!SV.BOX[n] && JSON.stringify(p.regions) === JSON.stringify(SV.defaultRegions(n));
       p.regions.forEach((g, i) => { if (g >= 0) (groups[g] = groups[g] || []).push(i); });
-      Object.values(groups).forEach(g => X.alldiff(g));
+      Object.keys(groups).forEach(g => { house(`${boxes ? 'box' : 'region'} ${+g + 1}`); X.alldiff(groups[g]); });
     }
     const G = p.global || {};
-    if (G.diag1) { const d = []; for (let i = 0; i < n; i++) d.push(i * n + i); X.alldiff(d); }
-    if (G.diag2) { const d = []; for (let i = 0; i < n; i++) d.push(i * n + (n - 1 - i)); X.alldiff(d); }
+    if (G.diag1) { const d = []; for (let i = 0; i < n; i++) d.push(i * n + i); house('the ↘ diagonal'); X.alldiff(d); }
+    if (G.diag2) { const d = []; for (let i = 0; i < n; i++) d.push(i * n + (n - 1 - i)); house('the ↗ diagonal'); X.alldiff(d); }
+    const rule = id => { SRC = { kind: 'global', id, name: SV.GLOBALS.find(g => g[0] === id)[1] }; };
     const neighbourRel = (moves, fn) => {
       for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) for (const [dr, dc] of moves) {
         const r2 = r + dr, c2 = c + dc;
@@ -492,16 +497,16 @@
       }
     };
     const neq = (a, b) => a !== b;
-    if (G.antiking) neighbourRel([[1, 1], [1, -1]], neq);
-    if (G.antiknight) neighbourRel([[1, 2], [2, 1], [1, -2], [2, -1]], neq);
-    if (G.nonconsec) neighbourRel([[0, 1], [1, 0]], (a, b) => Math.abs(a - b) !== 1);
+    if (G.antiking) { rule('antiking'); neighbourRel([[1, 1], [1, -1]], neq); }
+    if (G.antiknight) { rule('antiknight'); neighbourRel([[1, 2], [2, 1], [1, -2], [2, -1]], neq); }
+    if (G.nonconsec) { rule('nonconsec'); neighbourRel([[0, 1], [1, 0]], (a, b) => Math.abs(a - b) !== 1); }
     if (G.disjoint && !p.squish && SV.BOX[n]) {
       const [bh, bw] = SV.BOX[n], groups = {};
       for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
         const key = (r % bh) * bw + (c % bw);
         (groups[key] = groups[key] || []).push(r * n + c);
       }
-      Object.values(groups).forEach(g => X.alldiff(g));
+      Object.keys(groups).forEach(k => { house(`disjoint group ${+k + 1}`); X.alldiff(groups[k]); });
     }
     if (G.negW || G.negB || G.negX || G.negV) {
       const kro = new Set(), xv = new Set();
@@ -514,16 +519,16 @@
         if (!inside(r + dr, c + dc)) continue;
         const a = r * n + c, b = (r + dr) * n + c + dc, key = a + '-' + b;
         if (!kro.has(key)) {
-          if (G.negW) X.rel(a, b, (x, y) => Math.abs(x - y) !== 1);
-          if (G.negB) X.rel(a, b, (x, y) => x !== 2 * y && y !== 2 * x);
+          if (G.negW) { rule('negW'); X.rel(a, b, (x, y) => Math.abs(x - y) !== 1); }
+          if (G.negB) { rule('negB'); X.rel(a, b, (x, y) => x !== 2 * y && y !== 2 * x); }
         }
         if (!xv.has(key)) {
-          if (G.negX) X.rel(a, b, (x, y) => x + y !== 10);
-          if (G.negV) X.rel(a, b, (x, y) => x + y !== 5);
+          if (G.negX) { rule('negX'); X.rel(a, b, (x, y) => x + y !== 10); }
+          if (G.negV) { rule('negV'); X.rel(a, b, (x, y) => x + y !== 5); }
         }
       }
     }
-    for (const it of p.items) { const t = T[it.type]; if (t && t.build) t.build(it, X, p); }
+    p.items.forEach((it, ix) => { const t = T[it.type]; SRC = { kind: 'item', ix, it }; if (t && t.build) t.build(it, X, p); });
     for (let i = 0; i < N; i++) M.cellCons.push([]);
     M.cons.forEach((con, ci) => { for (const c of con.cells) M.cellCons[c].push(ci); });
     M.inQ = new Uint8Array(M.cons.length);
@@ -531,7 +536,13 @@
   };
 
   // ---------- propagation ----------
-  const GAC_LIMIT = 200000;
+  const GAC_LIMIT = 200000;          // combinations that are always enumerated
+  const GAC_BUDGET = 40000;          // test() calls a bigger enumeration may spend
+  const OVER = { over: true };       // memo marker / exception: the enumeration ran out of budget
+  // Budgeted enumeration is worth it once per position (logic, hints, the root of a search),
+  // not at every search node, where the extra cost outweighs the pruning.
+  let deepGAC = false;
+  const deeply = fn => { const was = deepGAC; deepGAC = true; try { return fn(); } finally { deepGAC = was; } };
 
   function pruneAlldiff(con, cand) {
     const cells = con.cells, k = cells.length;
@@ -600,14 +611,22 @@
     const vals = con._v || (con._v = new Array(k).fill(0));
     let prod = 1, key = '';
     for (let i = 0; i < k; i++) { const m = cand[cells[i]], p = POP[m]; if (!p) return false; prod *= p; key += m + ','; }
-    if (prod === 1 || prod > GAC_LIMIT) {
+    const knownOnly = () => {
       for (let i = 0; i < k; i++) { const m = cand[cells[i]]; vals[i] = POP[m] === 1 ? DIG[m][0] : 0; }
       return test(vals);
-    }
+    };
+    // Up to GAC_LIMIT combinations are always enumerated. Bigger ones are tried with a budget;
+    // con.skip remembers a search-space size that ran out, so this constraint stops retrying.
+    if (prod === 1 || (prod > GAC_LIMIT && (!deepGAC || prod >= con.skip))) return knownOnly();
     // generalized arc consistency: find one supporting completion for every candidate (memoised)
     const memo = con._m || (con._m = new Map());
     let sup = memo.get(key);
+    if (sup === OVER) return knownOnly();
     if (sup === undefined) {
+      // The budget counts test() calls, so a big constraint whose test rejects partial fillings early
+      // (a 9-cell line inside a box) is still checked, and a loose one is given up on quickly.
+      let budget = prod > GAC_LIMIT ? GAC_BUDGET : Infinity;
+      const tst = () => { if (--budget < 0) throw OVER; return test(vals); };
       sup = new Array(k).fill(0);
       const order = con.natural ? cells.map((_, i) => i) : cells.map((_, i) => i).sort((x, y) => POP[cand[cells[x]]] - POP[cand[cells[y]]]);
       vals.fill(0);
@@ -618,22 +637,28 @@
         const dv = DIG[cand[cells[i]]];
         for (let q = 0; q < dv.length; q++) {
           vals[i] = dv[q];
-          if (test(vals) && rec(d + 1)) { vals[i] = 0; return true; }
+          if (tst() && rec(d + 1)) { vals[i] = 0; return true; }
         }
         vals[i] = 0;
         return false;
       };
-      for (let i = 0; i < k; i++) {
-        for (const v of DIG[cand[cells[i]]]) {
-          if (sup[i] & (1 << v)) continue;
-          vals[i] = v;
-          if (test(vals)) rec(0);
-          vals[i] = 0;
+      try {
+        for (let i = 0; i < k; i++) {
+          for (const v of DIG[cand[cells[i]]]) {
+            if (sup[i] & (1 << v)) continue;
+            vals[i] = v;
+            if (tst()) rec(0);
+            vals[i] = 0;
+          }
+          if (!sup[i]) { sup = null; break; }
         }
-        if (!sup[i]) { sup = null; break; }
+      } catch (e) {
+        if (e !== OVER) throw e;
+        con.skip = prod / 4; sup = OVER;
       }
       if (memo.size > 20000) memo.clear();
       memo.set(key, sup);
+      if (sup === OVER) return knownOnly();
     }
     if (!sup) return false;
     for (let i = 0; i < k; i++) {
@@ -715,13 +740,360 @@
 
   const toDigits = cand => Array.from(cand, m => DIG[m][0] || 0);
 
+  // ---------- seen cells and basic candidates ----------
+  // What placing v in a cell rules out right away: v in every no-repeat group it is in, and
+  // whatever a global pair rule (anti-knight, non-consecutive, …) forbids next to it.
+  SV.seenElims = function (M, cell, v) {
+    const out = new Map(), b = 1 << v;
+    for (const ci of M.cellCons[cell]) {
+      const con = M.cons[ci];
+      if (con.k === 0) { for (const c of con.cells) if (c !== cell) out.set(c, (out.get(c) || 0) | b); }
+      else if (con.k === 1 && con.src && con.src.kind === 'global') {
+        const first = con.cells[0] === cell, other = first ? con.cells[1] : con.cells[0];
+        const rm = M.FULL & ~(first ? con.fwd[v] : con.rev[v]);
+        if (rm) out.set(other, (out.get(other) || 0) | rm);
+      }
+    }
+    return out;
+  };
+  // "Fill candidates": every digit a placed digit doesn't rule out. No constraint logic.
+  SV.basicCand = function (M, digits) {
+    const cand = new Uint16Array(M.N).fill(M.FULL);
+    for (let i = 0; i < M.N; i++) if (digits[i]) cand[i] = 1 << digits[i];
+    for (let i = 0; i < M.N; i++) if (digits[i]) for (const [c, m] of SV.seenElims(M, i, digits[i])) if (!digits[c]) cand[c] &= ~m;
+    return cand;
+  };
+
+  // ---------- step-by-step logic (hints and the solve path) ----------
+  // One deduction at a time, easiest technique first, starting again from the top after every
+  // step, like HoDoKu, SudokuWiki and Rangsk's solver. Each step says what it found and why.
+  const bit = v => 1 << v;
+  const digitList = m => DIG[m].join(',');
+  // compact cell names: r2c45 = r2c4 and r2c5, r13c6 = r1c6 and r3c6
+  function cellsText(cells, n) {
+    const rows = new Map(), byCols = new Map();
+    for (const c of [...cells].sort((a, b) => a - b)) { const r = Math.floor(c / n) + 1; if (!rows.has(r)) rows.set(r, []); rows.get(r).push(c % n + 1); }
+    for (const [r, cs] of rows) { const k = cs.join(''); if (!byCols.has(k)) byCols.set(k, []); byCols.get(k).push(r); }
+    return [...byCols].map(([cs, rs]) => `r${rs.join('')}c${cs}`).join(', ');
+  }
+  function elimText(elims, n) {
+    const g = new Map();
+    for (const [c, m] of elims) { if (!g.has(m)) g.set(m, []); g.get(m).push(c); }
+    return [...g].map(([m, cs]) => `${digitList(m)} from ${cellsText(cs, n)}`).join('; ');
+  }
+  function itemName(it, n) {
+    const t = T[it.type], cells = SV.cellsOf(it, n), nm = i => SV.cellName(i, n);
+    let v = '';
+    if (t.valued) v = it.type === 'quad' ? ' ' + (it.values || []).join('') : it.value != null && it.value !== '' ? ' ' + it.value : '';
+    if (t.kind === 'line' || t.kind === 'edge') return `${t.label}${v} ${nm(cells[0])}–${nm(cells[cells.length - 1])}`;
+    if (t.kind === 'outside') {
+      const [r] = it.o;
+      return `${t.label}${v} on ` + (it.type === 'littlekiller' ? `the diagonal from ${nm(cells[0])}` : r < 0 || r >= n ? `column ${cells[0] % n + 1}` : `row ${Math.floor(cells[0] / n) + 1}`);
+    }
+    if (t.kind === 'cell') return `${t.label} cell ${nm(cells[0])}`;
+    return `${t.label}${v} at ${cellsText(cells, n)}`;
+  }
+
+  // Groups (no-repeat sets) and objects (everything else, one per drawn item or global rule), per model.
+  function prepare(M) {
+    if (M._prep) return M._prep;
+    const n = M.n;
+    const rank = s => s.kind !== 'house' ? 4 : /^(box|region)/.test(s.name) ? 0 : /^row/.test(s.name) ? 1 : /^column/.test(s.name) ? 2 : 3;
+    const groups = [];
+    for (const con of M.cons) if (con.k === 0) groups.push({ cells: con.cells, set: new Set(con.cells), full: con.cells.length === M.D,
+      name: con.src.kind === 'house' ? con.src.name : itemName(con.src.it, n), rank: rank(con.src) });
+    groups.sort((a, b) => a.rank - b.rank || a.cells.length - b.cells.length);
+    const groupsOf = Array.from({ length: M.N }, () => []);
+    groups.forEach(g => g.cells.forEach(c => groupsOf[c].push(g)));
+    const objs = new Map();
+    const objOf = s => {
+      const key = s.kind === 'item' ? 'i' + s.ix : 'g' + s.id;
+      if (!objs.has(key)) objs.set(key, { global: s.kind === 'global', name: s.kind === 'item' ? itemName(s.it, n) : s.name,
+        tech: s.kind === 'item' ? T[s.it.type].label : s.name, cons: [], unaries: [], cells: new Set() });
+      return objs.get(key);
+    };
+    M.cons.forEach((con, ci) => { if (con.src.kind === 'house') return; const o = objOf(con.src); o.cons.push(ci); con.cells.forEach(c => o.cells.add(c)); });
+    for (const u of M.unaries) if (u.src && u.src.kind !== 'house') { const o = objOf(u.src); o.unaries.push(u); o.cells.add(u.cell); }
+    const objects = [...objs.values()].map(o => Object.assign(o, { cells: [...o.cells] })).sort((a, b) => a.cells.length - b.cells.length);
+    return (M._prep = { groups, full: groups.filter(g => g.full), groupsOf, objects });
+  }
+
+  // x: { M, P, n, cand, placed, dirty, deadline }. placed = the cell's digit is written in (given, entered or deduced).
+  const broken = (text, area) => ({ tech: 'Contradiction', broken: true, text, hint: text, area, place: [], elim: [] });
+  function brokenState(x) {
+    const { M, P, cand, placed, n } = x;
+    for (let i = 0; i < M.N; i++) if (!cand[i]) return broken(`${SV.cellName(i, n)} has no candidates left.`, [i]);
+    for (const g of P.groups) {
+      let seen = 0;
+      for (const c of g.cells) if (placed[c]) { if (seen & cand[c]) return broken(`${DIG[cand[c]][0]} appears twice in ${g.name}.`, g.cells); seen |= cand[c]; }
+    }
+    for (const g of P.full) {
+      let u = 0;
+      for (const c of g.cells) u |= cand[c];
+      if (u !== M.FULL) return broken(`${g.name} has nowhere to put ${digitList(M.FULL & ~u)}.`, g.cells);
+    }
+    return null;
+  }
+  function tSeen(x) {
+    const { M, cand, placed } = x, elim = new Map(), area = [];
+    for (let i = 0; i < M.N; i++) if (placed[i]) {
+      let used = false;
+      for (const [c, m] of SV.seenElims(M, i, DIG[cand[i]][0])) if (!placed[c] && (cand[c] & m)) { elim.set(c, (elim.get(c) || 0) | (cand[c] & m)); used = true; }
+      if (used) area.push(i);
+    }
+    if (!elim.size) return null;
+    const e = [...elim];
+    return { tech: 'Placed digits', area, place: [], elim: e,
+      hint: 'Some pencil marks still contain a digit that is already placed in a cell they can see.',
+      text: `These candidates are already placed in a cell they can see: remove ${elimText(e, x.n)}.` };
+  }
+  function tNakedSingle(x) {
+    for (let i = 0; i < x.M.N; i++) if (!x.placed[i] && POP[x.cand[i]] === 1) {
+      const v = DIG[x.cand[i]][0], nm = SV.cellName(i, x.n);
+      return { tech: 'Naked single', area: [i], place: [[i, v]], elim: [], hint: `${nm} has only one candidate left.`, text: `${nm} can only be ${v}.` };
+    }
+    return null;
+  }
+  function tHiddenSingle(x) {
+    for (const g of x.P.full) for (let v = 1; v <= x.M.D; v++) {
+      let cnt = 0, at = -1;
+      for (const c of g.cells) if (x.cand[c] & bit(v)) { if (x.placed[c]) { cnt = -1; break; } cnt++; at = c; }
+      if (cnt === 1) return { tech: 'Hidden single', area: g.cells, place: [[at, v]], elim: [],
+        hint: `Look at ${g.name}: one digit has only one place left there.`, text: `In ${g.name}, ${v} can only go in ${SV.cellName(at, x.n)}.` };
+    }
+    return null;
+  }
+  // Each drawn object (and each global rule) on its own, using the same pruning the solver uses,
+  // repeated until it finds nothing more. Smallest objects first.
+  function tObjects(x) {
+    const { M, cand, n } = x;
+    for (const o of x.P.objects) {
+      const c2 = cand.slice(), touched = new Set();
+      for (const u of o.unaries) c2[u.cell] &= u.mask;
+      let ok = o.cells.every(c => c2[c]);
+      for (let pass = 0; ok && pass < 50; pass++) {
+        let changed = false;
+        for (const ci of o.cons) {
+          const con = M.cons[ci], before = con.cells.map(c => c2[c]);
+          if (!PRUNE[con.k](con, c2)) { ok = false; con.cells.forEach(c => touched.add(c)); break; }
+          if (con.cells.some((c, j) => c2[c] !== before[j])) { changed = true; con.cells.forEach(c => touched.add(c)); }
+        }
+        if (!changed) break;
+      }
+      const area = o.global ? [...touched] : o.cells;
+      if (!ok) return broken(`The ${o.name} can't be completed with the current candidates.`, area);
+      const elim = [];
+      for (const c of o.cells) { const gone = cand[c] & ~c2[c]; if (gone) elim.push([c, gone]); }
+      if (!elim.length) continue;
+      const many = o.cells.length > 1;
+      return { tech: o.tech, area: o.global ? [...new Set(area.concat(elim.map(e => e[0])))] : area, place: [], elim,
+        hint: o.global ? `Think about the ${o.name.toLowerCase()} rule.` : `Look at the ${o.name}.`,
+        text: `${o.global ? `The ${o.name.toLowerCase()} rule` : `The ${o.name}`}${many ? ': checking every way to fill it with the current candidates' : ''} rules out ${elimText(elim, n)}.` };
+    }
+    return null;
+  }
+  // A digit that must be in one group and whose places there all lie in another group can't go
+  // anywhere else in that second group (pointing, box/line reduction).
+  function tLocked(x) {
+    const { P, cand, placed, n } = x;
+    for (const A of P.full) for (let v = 1; v <= x.M.D; v++) {
+      const b = bit(v), pos = [];
+      let done = false;
+      for (const c of A.cells) if (cand[c] & b) { if (placed[c]) { done = true; break; } pos.push(c); }
+      if (done || pos.length < 2) continue;
+      for (const B of P.groupsOf[pos[0]]) {
+        if (B === A || !pos.every(c => B.set.has(c))) continue;
+        const cells = B.cells.filter(c => !A.set.has(c) && !placed[c] && (cand[c] & b));
+        if (!cells.length) continue;
+        const tech = A.rank === 0 && (B.rank === 1 || B.rank === 2) ? 'Pointing' : (A.rank === 1 || A.rank === 2) && B.rank === 0 ? 'Box/line reduction' : 'Locked candidates';
+        return { tech, area: pos, place: [], elim: cells.map(c => [c, b]), hint: `Look at where ${v} can go in ${A.name}.`,
+          text: `In ${A.name}, ${v} can only go in ${cellsText(pos, n)}, which are all in ${B.name}. So ${v} can't go anywhere else in ${B.name}: remove it from ${cellsText(cells, n)}.` };
+      }
+    }
+    return null;
+  }
+  function combos(arr, k, fn) {
+    const pick = [];
+    const rec = start => {
+      if (pick.length === k) return fn(pick);
+      for (let i = start; i < arr.length; i++) { pick.push(arr[i]); const r = rec(i + 1); pick.pop(); if (r) return r; }
+      return null;
+    };
+    return rec(0);
+  }
+  const SIZE = ['', '', 'pair', 'triple', 'quad'];
+  function tNakedSubset(x, k) {
+    const { cand, placed, n } = x;
+    for (const g of x.P.groups) {
+      const open = g.cells.filter(c => !placed[c]);
+      if (open.length <= k) continue;
+      const r = combos(open.filter(c => POP[cand[c]] <= k), k, cs => {
+        let u = 0;
+        for (const c of cs) u |= cand[c];
+        if (POP[u] > k) return null;
+        if (POP[u] < k) return broken(`In ${g.name}, ${cellsText(cs, n)} need ${k} different digits but can only be ${digitList(u)}.`, cs.slice());
+        const elim = open.filter(c => !cs.includes(c) && (cand[c] & u)).map(c => [c, cand[c] & u]);
+        if (!elim.length) return null;
+        return { tech: 'Naked ' + SIZE[k], area: cs.slice(), place: [], elim, hint: `Look for a naked ${SIZE[k]} in ${g.name}.`,
+          text: `In ${g.name}, ${cellsText(cs, n)} can only be ${digitList(u)} between them, so no other cell there can be: remove ${elimText(elim, n)}.` };
+      });
+      if (r) return r;
+    }
+    return null;
+  }
+  function tHiddenSubset(x, k) {
+    const { cand, placed, n } = x;
+    for (const g of x.P.full) {
+      const open = g.cells.filter(c => !placed[c]);
+      if (open.length <= k) continue;
+      const posOf = {}, digs = [];
+      for (let v = 1; v <= x.M.D; v++) {
+        if (g.cells.some(c => placed[c] && cand[c] === bit(v))) continue;
+        posOf[v] = open.filter(c => cand[c] & bit(v));
+        if (posOf[v].length >= 2 && posOf[v].length <= k) digs.push(v);
+      }
+      const r = combos(digs, k, ds => {
+        const cells = new Set();
+        let m = 0;
+        for (const v of ds) { m |= bit(v); posOf[v].forEach(c => cells.add(c)); }
+        if (cells.size > k) return null;
+        const cs = [...cells];
+        if (cells.size < k) return broken(`In ${g.name}, ${digitList(m)} must all go in just ${cellsText(cs, n)}.`, cs);
+        const elim = cs.filter(c => cand[c] & ~m).map(c => [c, cand[c] & ~m]);
+        if (!elim.length) return null;
+        return { tech: 'Hidden ' + SIZE[k], area: cs, place: [], elim, hint: `Look for a hidden ${SIZE[k]} in ${g.name}.`,
+          text: `In ${g.name}, ${digitList(m)} can only go in ${cellsText(cs, n)}, so those cells can't be anything else: remove ${elimText(elim, n)}.` };
+      });
+      if (r) return r;
+    }
+    return null;
+  }
+  // Last resort: assume one candidate, follow the simple steps above until the rules break,
+  // and report the shortest such chain found.
+  function tContradiction(x) {
+    const { M, n } = x, fails = [];
+    // quick filter: propagation finds which candidates break; those that break after changing the
+    // fewest cells usually have the shortest explanation
+    for (let i = 0; i < M.N && Date.now() < x.deadline; i++) if (!x.placed[i]) for (const v of DIG[x.cand[i]]) {
+      const c2 = x.cand.slice(); c2[i] = bit(v);
+      if (propagate(M, c2, [i])) continue;
+      let size = POP[x.cand[i]];
+      for (let j = 0; j < M.N; j++) if (c2[j] !== x.cand[j]) size++;
+      fails.push({ i, v, size });
+    }
+    fails.sort((a, b) => a.size - b.size);
+    const trace = (f, cap) => {
+      const y = Object.assign({}, x, { cand: x.cand.slice(), placed: x.placed.slice(), dirty: false });
+      place(y, f.i, f.v);
+      const chain = [];
+      while (chain.length < cap) {
+        const s = nextStep(y, false);
+        if (!s) return null;
+        if (s.broken) return { i: f.i, v: f.v, chain, end: s };
+        chain.push(s); applyStep(y, s);
+      }
+      return null;
+    };
+    let best = null;
+    for (const f of fails.slice(0, 12)) {
+      if (Date.now() > x.deadline) break;
+      const t = trace(f, best ? best.chain.length : 40);
+      if (t) best = t;
+      if (best && best.chain.length <= 1) break;
+    }
+    // no short chain: explain one long one rather than give up
+    for (const f of best ? [] : fails.slice(0, 3)) if ((best = trace(f, 400))) break;
+    if (!best) return null;
+    const nm = SV.cellName(best.i, n);
+    return { tech: 'Contradiction', area: [best.i], place: [], elim: [[best.i, bit(best.v)]],
+      chain: best.chain.map(s => s.text).concat(best.end.text),
+      hint: `Try a what-if: what happens if ${nm} is ${best.v}?`,
+      text: `If ${nm} were ${best.v}, these steps follow and the rules break, so ${nm} can't be ${best.v}.` };
+  }
+  function place(x, c, v) {
+    x.cand[c] = bit(v); x.placed[c] = 1;
+    for (const [c2, m] of SV.seenElims(x.M, c, v)) if (!x.placed[c2]) x.cand[c2] &= ~m;
+  }
+  function applyStep(x, s) {
+    for (const [c, m] of s.elim) x.cand[c] &= ~m;
+    for (const [c, v] of s.place) place(x, c, v);
+  }
+  function nextStep(x, withContradiction) {
+    const bad = brokenState(x);
+    if (bad) return bad;
+    if (x.dirty) { const s = tSeen(x); if (s) return s; x.dirty = false; }
+    return tNakedSingle(x) || tHiddenSingle(x) || tObjects(x) || tLocked(x) ||
+      tNakedSubset(x, 2) || tHiddenSubset(x, 2) || tNakedSubset(x, 3) || tHiddenSubset(x, 3) ||
+      tNakedSubset(x, 4) || tHiddenSubset(x, 4) || (withContradiction ? tContradiction(x) : null);
+  }
+
+  // The position a hint works from: placed digits, the player's centre marks where there are any,
+  // and basic candidates elsewhere.
+  function startState(M, p, values, marks, deadline) {
+    const digits = p.givens.map((g, i) => g || (values && values[i]) || 0);
+    const cand = SV.basicCand(M, digits), placed = new Uint8Array(M.N);
+    for (let i = 0; i < M.N; i++) { if (digits[i]) placed[i] = 1; else if (marks && marks[i]) cand[i] = marks[i] & M.FULL; }
+    return { M, P: prepare(M), n: M.n, cand, placed, digits, dirty: true, deadline };
+  }
+  let solCache = { key: null, sol: null };
+  function uniqueSolution(p, deadline) {
+    const key = JSON.stringify([p.size, p.digits, p.squish, p.regions, p.givens, p.global, p.items]);
+    if (solCache.key === key) return solCache.sol;
+    const M = SV.buildModel(p), cand = SV.initialCand(M, p, null);
+    let sol = null;
+    if (deeply(() => propagate(M, cand, null))) {
+      const S = { limit: 2, deadline, count: 0, nodes: 0, onSol: c => { if (!sol) sol = toDigits(c); } };
+      try { search(M, cand, S); } catch (e) { if (e === TIMEOUT) return null; throw e; }
+      if (S.count !== 1) sol = null;
+    }
+    solCache = { key, sol };
+    return sol;
+  }
+  function stepOp(op, p, values, opts) {
+    const t0 = Date.now(), deadline = t0 + (opts.timeLimit || 10000);
+    const M = SV.buildModel(p);
+    if (op === 'step') {
+      const x = startState(M, p, values, opts.marks, deadline), cand = Array.from(x.cand);
+      if (opts.check) {
+        // hints follow the player's own marks, so make sure those still allow the solution
+        const sol = uniqueSolution(p, Math.min(deadline, Date.now() + 5000));
+        if (sol) {
+          const digits = [], marks = [];
+          for (let i = 0; i < M.N; i++) {
+            if (p.givens[i]) continue;
+            if (x.digits[i]) { if (x.digits[i] !== sol[i]) digits.push(i); }
+            else if (opts.marks && opts.marks[i] && !(opts.marks[i] & bit(sol[i]))) marks.push(i);
+          }
+          if (digits.length || marks.length) return { mistakes: { digits, marks } };
+        }
+      }
+      return { step: deeply(() => nextStep(x, true)), cand, ms: Date.now() - t0 };
+    }
+    // path: from the givens to the end, recording every step and the candidates before it
+    const x = startState(M, p, null, null, deadline), steps = [];
+    let timedOut = false;
+    deeply(() => {
+      while (!x.placed.every(Boolean)) {
+        if (Date.now() > deadline) { timedOut = true; break; }
+        const s = nextStep(x, true);
+        if (!s) break;
+        s.before = Array.from(x.cand);
+        steps.push(s);
+        if (s.broken) break;
+        applyStep(x, s);
+      }
+    });
+    return { steps, solved: x.placed.every(Boolean), timedOut, end: Array.from(x.cand), ms: Date.now() - t0 };
+  }
+
   SV.run = function (op, p, values, opts) {
     opts = opts || {};
+    if (op === 'step' || op === 'path') return stepOp(op, p, values, opts);
     const M = SV.buildModel(p);
     const cand = SV.initialCand(M, p, values);
     const deadline = Date.now() + (opts.timeLimit || 10000);
     const t0 = Date.now();
-    const ok = propagate(M, cand, null);
+    const ok = deeply(() => propagate(M, cand, null));
     if (op === 'logic') return { ok, cand: Array.from(cand) };
     if (!ok) return { count: 0, found: new Array(M.N).fill(0), solution: null, ms: Date.now() - t0 };
 
