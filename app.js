@@ -39,8 +39,10 @@
     sol: null, showTC: true, tcPref: { set: true, solve: false }, showConf: true, tc: null, tcBusy: false,
     undo: { set: [], solve: [] }, redo: { set: [], solve: [] },
     hint: null, path: null, autoRemove: true, wrong: new Set(), overlay: null, logic: null, drag: null,
-    timer: { acc: 0, since: 0, running: false }, solved: false
+    timer: { acc: 0, since: 0, running: false }, solved: false, paused: false
   };
+  // modifier keys held right now: Shift shows corner entry, Ctrl/Cmd/Alt centre entry (as in the entry HUD)
+  const held = { shift: false, ctrl: false };
   let model = null;
   const n = () => P.size, NC = () => P.size * P.size;
   const blankSol = () => ({ values: new Array(NC()).fill(0), corner: new Array(NC()).fill(0), center: new Array(NC()).fill(0), color: new Array(NC()).fill(0) });
@@ -76,8 +78,9 @@
     if (st.mode === 'set') { P = JSON.parse(s); st.selItem = null; puzzleChanged(); }
     else { st.sol = JSON.parse(s); solveChanged(); }
   }
-  function undo() { const u = st.undo[st.mode]; if (!u.length) return; st.redo[st.mode].push(snapshot()); restore(u.pop()); }
-  function redo() { const r = st.redo[st.mode]; if (!r.length) return; st.undo[st.mode].push(snapshot()); restore(r.pop()); }
+  const frozen = () => st.paused && st.mode === 'solve';
+  function undo() { if (frozen()) return; const u = st.undo[st.mode]; if (!u.length) return; st.redo[st.mode].push(snapshot()); restore(u.pop()); }
+  function redo() { if (frozen()) return; const r = st.redo[st.mode]; if (!r.length) return; st.undo[st.mode].push(snapshot()); restore(r.pop()); }
 
   function puzzleChanged() {
     model = null; st.overlay = null; st.logic = null; st.hint = null; st.path = null; st.wrong.clear();
@@ -286,6 +289,9 @@
     const hs = st.hint && st.hint.step, hl2 = hs && st.hint.level >= 2;
     if (hs) for (const i of hs.area) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#4f9cf0" fill-opacity=".18"/>`); }
     const hPlace = new Map(hl2 ? hs.place : []), hElim = new Map(hl2 ? hs.elim : []);
+    // every cell holding the selected digit
+    const same = sameDigit();
+    if (same) for (let i = 0; i < NN; i++) if (digitAt(i) === same && !st.sel.has(i)) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#5aa0ff" fill-opacity=".28"/>`); }
     // selection
     for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
     // shading items & cell marks below lines
@@ -373,6 +379,13 @@
     renderStatus(bad);
     $('pTitle').textContent = P.title || 'Untitled puzzle';
     $('pAuthor').textContent = P.author ? 'by ' + P.author : '';
+  }
+
+  // the digit in the selected cells, if they hold just one kind (0 otherwise)
+  function sameDigit() {
+    let d = 0;
+    for (const i of st.sel) { const v = digitAt(i); if (!v) continue; if (d && v !== d) return 0; d = v; }
+    return d;
   }
 
   function renderStatus(bad) {
@@ -610,18 +623,31 @@
   }
 
   // ---------- keyboard ----------
+  function trackMods(e) {
+    const s = !!e.shiftKey, c = !!(e.ctrlKey || e.metaKey || e.altKey);
+    if (s === held.shift && c === held.ctrl) return;
+    held.shift = s; held.ctrl = c; paintEntry();
+  }
+  document.addEventListener('keydown', trackMods, true);
+  document.addEventListener('keyup', trackMods, true);
+  window.addEventListener('pointermove', trackMods, true);
+  window.addEventListener('pointerdown', trackMods, true);
+  window.addEventListener('blur', () => trackMods({}));
   document.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (frozen()) return;
     const ctrl = e.ctrlKey || e.metaKey, k = e.key;
     if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
-    let digit = null;
+    // Shift+numpad with NumLock on arrives as End, ArrowDown, … with Shift reported as released: treat it as Shift+digit
+    let digit = null, padShift = false;
     const m = /^(Digit|Numpad)(\d)$/.exec(e.code);
-    if (m) digit = +m[2]; else if (/^\d$/.test(k)) digit = +k;
+    if (m) { digit = +m[2]; padShift = m[1] === 'Numpad' && !/^\d$/.test(k); }
+    else if (/^\d$/.test(k)) digit = +k;
     if (ctrl && k === 'a' && st.sel) { e.preventDefault(); for (let i = 0; i < NC(); i++) st.sel.add(i); render(); return; }
-    if (k.startsWith('Arrow')) { e.preventDefault(); moveSel(k, e.shiftKey || ctrl); return; }
-    if (st.mode === 'set') setKey(e, digit); else solveKey(e, digit);
+    if (k.startsWith('Arrow') && !padShift) { e.preventDefault(); moveSel(k, e.shiftKey || ctrl); return; }
+    if (st.mode === 'set') setKey(e, digit); else solveKey(e, digit, e.shiftKey || padShift);
   });
   function moveSel(k, extend) {
     const N = n(); let cur = [...st.sel].pop();
@@ -682,7 +708,7 @@
     if (!st.selItem) return;
     commit(); P.items = P.items.filter(x => x !== st.selItem); st.selItem = null; puzzleChanged();
   }
-  function solveKey(e, digit) {
+  function solveKey(e, digit, shift) {
     const k = e.key.toLowerCase();
     if (k === 'escape') { st.sel.clear(); render(); return; }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -692,15 +718,15 @@
     }
     if (digit != null) {
       e.preventDefault();
-      let mode = st.entry;
-      if (e.shiftKey) mode = 'corner';
-      if (e.ctrlKey || e.metaKey || e.altKey) mode = 'center';
-      applyDigit(mode, digit);
+      applyDigit(entryFor(shift, e.ctrlKey || e.metaKey || e.altKey), digit);
     } else if (k === 'delete' || k === 'backspace') { e.preventDefault(); clearCells(); }
   }
+  // the entry mode a digit goes in with these modifiers held: Ctrl/Cmd/Alt centre, Shift corner
+  const entryFor = (shift, ctrl) => ctrl ? 'center' : shift ? 'corner' : st.entry;
+  const liveEntry = () => entryFor(held.shift, held.ctrl);
   function applyDigit(mode, d) {
     const sol = st.sol, sel = [...st.sel];
-    if (!sel.length) return;
+    if (!sel.length || frozen()) return;
     if (mode === 'color') {
       commit(); const all = sel.every(i => sol.color[i] === d);
       sel.forEach(i => sol.color[i] = d === 0 || all ? 0 : d); solveChanged(); return;
@@ -726,21 +752,18 @@
     const sol = st.sol;
     for (const [c, m] of SV.seenElims(getModel(), cell, d)) if (!digitAt(c)) { sol.center[c] &= ~m; sol.corner[c] &= ~m; }
   }
+  // Delete / Backspace peels one layer off the selection: digits (the marks under them show again),
+  // then corner marks, then centre marks, then colours. In colour mode it clears colours only.
   function clearCells() {
-    const sol = st.sol, sel = [...st.sel]; if (!sel.length) return;
-    commit();
-    if (st.entry === 'color') sel.forEach(i => sol.color[i] = 0);
-    else if (sel.some(i => sol.values[i] && !P.givens[i])) sel.forEach(i => { if (!P.givens[i]) sol.values[i] = 0; });
-    else if (st.entry === 'corner') sel.forEach(i => sol.corner[i] = 0);
-    else if (st.entry === 'center') sel.forEach(i => sol.center[i] = 0);
-    else sel.forEach(i => { sol.corner[i] = 0; sol.center[i] = 0; });
+    const sol = st.sol, sel = [...st.sel]; if (!sel.length || frozen()) return;
+    const free = sel.filter(i => !P.givens[i]);
+    const layers = st.entry === 'color' ? [[sol.color, sel]] : [[sol.values, free], [sol.corner, free], [sol.center, free], [sol.color, sel]];
+    const hit = layers.find(([arr, cells]) => cells.some(i => arr[i]));
+    if (!hit) return;
+    commit(); hit[1].forEach(i => hit[0][i] = 0);
     solveChanged();
   }
-  function setEntry(m) {
-    st.entry = m;
-    document.querySelectorAll('#entryModes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-    buildNumpad();
-  }
+  function setEntry(m) { st.entry = m; paintEntry(); }
 
   // ---------- timer & completion ----------
   const elapsed = () => st.timer.acc + (st.timer.running ? Date.now() - st.timer.since : 0);
@@ -748,7 +771,16 @@
   function timerRun(on) {
     if (on && !st.timer.running) { st.timer.since = Date.now(); st.timer.running = true; }
     if (!on && st.timer.running) { st.timer.acc += Date.now() - st.timer.since; st.timer.running = false; }
-    $('btnPause').textContent = st.timer.running ? 'Pause' : 'Resume';
+  }
+  // pausing hides the grid until the solver resumes
+  function setPaused(p) {
+    if (p && (st.solved || st.mode !== 'solve')) return;
+    st.paused = p;
+    if (st.mode === 'solve' && !st.solved) timerRun(!p);
+    $('btnPause').textContent = p ? 'Resume' : 'Pause';
+    document.querySelector('.board').classList.toggle('paused', p);
+    $('pauseCover').hidden = !p;
+    if (p) st.drag = null;
   }
   setInterval(() => { $('timer').textContent = fmtTime(elapsed()); }, 500);
   function checkSolved() {
@@ -845,7 +877,7 @@
     const s = h.step, sol = st.sol;
     commit();
     for (const [c, m] of s.elim) if (!digitAt(c)) sol.center[c] = h.cand[c] & ~m;
-    for (const [c, v] of s.place) { sol.values[c] = v; sol.center[c] = 0; sol.corner[c] = 0; if (st.autoRemove) clearSeen(c, v); }
+    for (const [c, v] of s.place) { sol.values[c] = v; if (st.autoRemove) clearSeen(c, v); }
     solveChanged();
     out(`Done. ${esc(s.text)} <span class="muted">Press <i>Hint</i> for the next step.</span>`);
   }
@@ -934,16 +966,27 @@
       box.appendChild(l);
     }
   }
+  // the entry HUD (mode buttons + numpad) follows the held modifiers: Shift shows corner, Ctrl centre
   function buildNumpad() {
     const box = $('numpad'); box.innerHTML = '';
-    const color = st.entry === 'color';
     for (let d = 1; d <= 9; d++) {
       const b = document.createElement('button');
-      if (color) { b.style.background = COLORS[d]; b.innerHTML = '&nbsp;'; }
-      else { b.textContent = d; if (d > P.digits) b.disabled = true; }
-      b.onclick = () => applyDigit(st.entry, d);
+      b.dataset.d = d;
+      b.onmousedown = e => e.preventDefault();   // keep keyboard focus on the grid
+      b.onclick = e => applyDigit(entryFor(e.shiftKey, e.ctrlKey || e.metaKey || e.altKey), d);
       box.appendChild(b);
     }
+    paintEntry();
+  }
+  function paintEntry() {
+    const m = liveEntry(), color = m === 'color';
+    document.querySelectorAll('#entryModes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+    const box = $('numpad'); box.className = 'numpad m-' + m;
+    box.querySelectorAll('button').forEach(b => {
+      const d = +b.dataset.d;
+      if (color) { b.style.background = COLORS[d]; b.innerHTML = '&nbsp;'; b.disabled = false; }
+      else { b.style.background = ''; b.textContent = d; b.disabled = d > P.digits; }
+    });
   }
   function updatePanels() {
     const set = st.mode === 'set';
@@ -993,6 +1036,7 @@
   function setMode(m) {
     if (st.mode === m) return;
     st.mode = m; st.sel.clear(); st.selItem = null; st.overlay = null; st.logic = null; st.hint = null; st.path = null; st.wrong.clear();
+    setPaused(false);
     if (m === 'solve') { timerRun(true); checkSolved(); } else timerRun(false);
     st.showTC = st.tcPref[m]; $('chkTC').checked = st.showTC;
     save(); updatePanels(); buildNumpad(); scheduleTC(); render(); out('');
@@ -1000,12 +1044,13 @@
   $('modeSet').onclick = () => setMode('set');
   $('modeSolve').onclick = () => setMode('solve');
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
-  document.querySelectorAll('#entryModes button').forEach(b => b.onclick = () => setEntry(b.dataset.m));
+  document.querySelectorAll('#entryModes button').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => setEntry(b.dataset.m); });
   $('btnDel').onclick = clearCells;
-  $('btnPause').onclick = () => timerRun(!st.timer.running);
+  $('btnPause').onclick = () => setPaused(!st.paused);
+  $('btnResume').onclick = () => { setPaused(false); svg.focus({ preventScroll: true }); };
   $('btnRestart').onclick = async () => {
     if (!(await ask('Clear all your digits, marks and colours and restart the timer?'))) return;
-    commit(); st.sol = blankSol(); st.timer = { acc: 0, since: 0, running: false }; st.solved = false; timerRun(true); solveChanged();
+    setPaused(false); commit(); st.sol = blankSol(); st.timer = { acc: 0, since: 0, running: false }; st.solved = false; timerRun(true); solveChanged();
   };
   $('inTitle').oninput = e => { P.title = e.target.value; save(); render(); };
   $('inAuthor').oninput = e => { P.author = e.target.value; save(); render(); };
@@ -1014,6 +1059,7 @@
 
   function loadPuzzle(p, mode) {
     if (st.mode === 'set') commit();
+    setPaused(false);
     P = normalize(p); st.sol = blankSol(); st.selItem = null; st.sel.clear();
     st.timer = { acc: 0, since: 0, running: false }; st.solved = false; st.undo.solve = []; st.redo.solve = [];
     puzzleChanged();

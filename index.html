@@ -63,7 +63,8 @@
       <section class="help">
         <h3>Keys</h3>
         <p><kbd>1–9</kbd> digit · <kbd>Shift</kbd>+digit corner · <kbd>Ctrl</kbd>/<kbd>Alt</kbd>+digit centre<br>
-        <kbd>Z X C V</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clear<br>
+        <kbd>Z X C V</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clears one layer: digit, then corner, then centre marks<br>
+        <kbd>Shift</kbd>/<kbd>Ctrl</kbd>-click the numpad for corner/centre marks<br>
         Drag to select, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to add, double-click selects matching digits. Arrow keys move.</p>
       </section>
     </div>
@@ -71,7 +72,8 @@
 
   <section class="board">
     <div class="titlebar"><h1 id="pTitle"></h1><span id="pAuthor"></span></div>
-    <div class="gridwrap"><svg id="grid" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="Sudoku grid"></svg></div>
+    <div class="gridwrap"><svg id="grid" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="Sudoku grid"></svg>
+      <div id="pauseCover" class="pausecover" hidden><b>Paused</b><span class="muted">The grid is hidden while the timer is stopped.</span><button id="btnResume" class="accent">Resume</button></div></div>
     <div id="status" class="status"></div>
   </section>
 

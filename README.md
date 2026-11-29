@@ -55,7 +55,7 @@ Two binary constraints that aren't found elsewhere:
 
 ## Solving and computer help
 
-- **Solve mode:** Digit / Corner / Centre / Colour entry (Z X C V, or Space to cycle; hold Shift for corner, Ctrl/Alt for centre), a timer and rule-break highlighting.
+- **Solve mode:** Digit / Corner / Centre / Colour entry (Z X C V, or Space to cycle; hold Shift for corner, Ctrl/Alt for centre, which also works when clicking the numpad, and the entry panel follows the held key). Selecting a digit highlights every cell with the same digit. Delete/Backspace removes one layer at a time: the digit (the pencil marks under it come back), then corner marks, then centre marks, then colours. Pausing the timer hides the grid. Rule-break highlighting.
 - **True candidates (live):** recomputed in the background after every change. Shows every digit that appears in at least one solution and reports whether the puzzle has a unique solution, several, or none. On by default while setting, off while solving.
 - **Count solutions** and **Show solution**.
 - **Fill candidates** writes every digit that no placed digit rules out (same row, column, box or no-repeat cage, or a global rule such as anti-knight) into the centre marks. It applies no constraint logic, so you, or the hints, do the solving.
