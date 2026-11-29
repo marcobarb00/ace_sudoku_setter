@@ -79,6 +79,9 @@
     const used = new Set(items.map(it => it && it.type));
     for (const ex of SV.CUSTOM_EXAMPLES) if (used.has(ex.id) && !custom.some(x => x.id === ex.id)) custom.push(SV.cleanCustom(ex));
     q.custom = custom;
+    // a SudokuPad short link, with the fingerprint of the puzzle it was made for
+    const sl = p.spLink;
+    if (sl && EXPORT.isSudokuPadUrl(sl.url) && typeof sl.sig === 'string') q.spLink = { url: sl.url.trim(), sig: sl.sig.slice(0, 16) };
     SV.setCustom(custom);
     q.items = items.map(it => cleanItem(it, q.size * q.size)).filter(Boolean);
     return q;
@@ -374,36 +377,17 @@
     return s ? `<g stroke-width="${w}" stroke-linecap="round" opacity=".9">${s}</g>` : '';
   }
 
-  // ---------- render ----------
-  let raf = 0;
-  const render = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
-
-  function draw() {
-    const N = n(), NN = NC(), W = (N + 2) * S, G = N * S;
-    svg.setAttribute('viewBox', `0 0 ${W} ${W}`);
-    const o = [];
-    const solving = st.mode === 'solve';
-    o.push(`<rect x="${MG}" y="${MG}" width="${G}" height="${G}" fill="#fff"/>`);
-    // squish overlap shading
-    if (P.squish) for (let i = 0; i < NN; i++) { const [r, c] = rc(i); const k = (r === 2 || r === 4 ? 1 : 0) + (c === 2 || c === 4 ? 1 : 0); if (k) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#efe9dc" fill-opacity="${k === 2 ? 1 : .6}"/>`); } }
-    // solver colours
-    if (solving) for (let i = 0; i < NN; i++) if (st.sol.color[i]) o.push(colorSvg(i, st.sol.color[i]));
-    // check marks
-    for (const i of st.wrong) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ff4d4d" fill-opacity=".22"/>`); }
-    // true-candidate dead cells
-    const tc = st.showTC && st.tc && !st.tc.error ? st.tc : null;
-    if (tc && !tc.timedOut) for (let i = 0; i < NN; i++) if (!tc.found[i]) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ff3b3b" fill-opacity=".16"/>`); }
-    // hint / solve-path step: the cells it is about
-    const hs = st.hint && st.hint.step, hl2 = hs && st.hint.level >= 2;
-    if (hs) for (const i of hs.area) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#4f9cf0" fill-opacity=".18"/>`); }
-    const hPlace = new Map(hl2 ? hs.place : []), hElim = new Map(hl2 ? hs.elim : []);
-    // every cell holding the selected digit
-    const same = sameDigit();
-    if (same) for (let i = 0; i < NN; i++) if (digitAt(i) === same && !st.sel.has(i)) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#5aa0ff" fill-opacity=".28"/>`); }
-    // selection
-    for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
-    // shading items & cell marks below lines
-    const items = P.items;
+  // ---------- the puzzle's own drawing (shared by the grid and the exported image) ----------
+  // Squishdoku: shade the cells where boxes overlap
+  function squishSvg() {
+    if (!P.squish) return '';
+    let s = '';
+    for (let i = 0; i < NC(); i++) { const [r, c] = rc(i); const k = (r === 2 || r === 4 ? 1 : 0) + (c === 2 || c === 4 ? 1 : 0); if (k) { const [x, y] = tl(i); s += `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#efe9dc" fill-opacity="${k === 2 ? 1 : .6}"/>`; } }
+    return s;
+  }
+  // shading and cell marks, the grid, region borders, diagonals, then lines, cages, dots and outside clues
+  function puzzleSvg() {
+    const N = n(), NN = NC(), G = N * S, o = [], items = P.items;
     for (const it of items) if (it.type === 'extraregion' || T[it.type].kind === 'cell') o.push(itemSvg(it));
     // thin grid
     let d = '';
@@ -430,6 +414,65 @@
     for (const it of items) if (T[it.type].kind === 'line') o.push(itemSvg(it));
     for (const it of items) if (T[it.type].kind === 'cage' && it.type !== 'extraregion') o.push(itemSvg(it));
     for (const it of items) { const k = T[it.type].kind; if (k === 'edge' || k === 'vertex' || k === 'outside') o.push(itemSvg(it)); }
+    return o.join('');
+  }
+
+  // The puzzle as a standalone picture (for Logic Masters): givens and clues only, cropped to the grid plus a
+  // margin on each side that has outside clues. The page's CSS doesn't reach an image, so its styles are inlined.
+  function puzzleImageSvg() {
+    const N = n(), G = N * S, pad = 6, outs = P.items.filter(it => T[it.type].kind === 'outside');
+    const side = test => outs.some(test) ? S : pad;
+    const x0 = MG - side(it => it.o[1] < 0), y0 = MG - side(it => it.o[0] < 0);
+    const w = MG + G + side(it => it.o[1] >= N) - x0, h = MG + G + side(it => it.o[0] >= N) - y0;
+    let givens = '';
+    for (let i = 0; i < NC(); i++) if (P.givens[i]) { const [cx, cy] = ctr(i); givens += `<text x="${cx}" y="${cy + .21 * S}" font-size="${.58 * S}" text-anchor="middle" class="gv">${P.givens[i]}</text>`; }
+    const css = 'text{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}.gv,.clue{font-weight:600;fill:#1a1a1a}' +
+      '.halo{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}';
+    return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" width="${w}" height="${h}"><style>${css}</style>` +
+      `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#fff"/>${squishSvg()}${puzzleSvg()}${givens}</svg>` };
+  }
+  // ... rasterised to a PNG whose longer side is `size` pixels
+  async function puzzlePng(size) {
+    const { w, h, svg: src } = puzzleImageSvg(), k = size / Math.max(w, h);
+    const img = new Image(), url = URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' }));
+    img.src = url;
+    try {
+      await img.decode();
+      const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      return await new Promise(res => cv.toBlob(res, 'image/png'));
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  // ---------- render ----------
+  let raf = 0;
+  const render = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+
+  function draw() {
+    const N = n(), NN = NC(), W = (N + 2) * S, G = N * S;
+    svg.setAttribute('viewBox', `0 0 ${W} ${W}`);
+    const o = [];
+    const solving = st.mode === 'solve';
+    o.push(`<rect x="${MG}" y="${MG}" width="${G}" height="${G}" fill="#fff"/>`);
+    o.push(squishSvg());
+    // solver colours
+    if (solving) for (let i = 0; i < NN; i++) if (st.sol.color[i]) o.push(colorSvg(i, st.sol.color[i]));
+    // check marks
+    for (const i of st.wrong) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ff4d4d" fill-opacity=".22"/>`); }
+    // true-candidate dead cells
+    const tc = st.showTC && st.tc && !st.tc.error ? st.tc : null;
+    if (tc && !tc.timedOut) for (let i = 0; i < NN; i++) if (!tc.found[i]) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ff3b3b" fill-opacity=".16"/>`); }
+    // hint / solve-path step: the cells it is about
+    const hs = st.hint && st.hint.step, hl2 = hs && st.hint.level >= 2;
+    if (hs) for (const i of hs.area) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#4f9cf0" fill-opacity=".18"/>`); }
+    const hPlace = new Map(hl2 ? hs.place : []), hElim = new Map(hl2 ? hs.elim : []);
+    // every cell holding the selected digit
+    const same = sameDigit();
+    if (same) for (let i = 0; i < NN; i++) if (digitAt(i) === same && !st.sel.has(i)) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#5aa0ff" fill-opacity=".28"/>`); }
+    // selection
+    for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
+    o.push(puzzleSvg());
     // drag previews
     if (st.drag && st.drag.type === 'line' && st.drag.path.length > 1) o.push(`<g opacity=".7">${lineSvg({ type: st.tool, cells: st.drag.path })}</g>`);
     if (st.drag && st.drag.type === 'cage') o.push(`<path d="${cagePath(st.drag.cells.filter(i => !st.drag.taken.has(i)), .07 * S)}" fill="none" stroke="#ff7a00" stroke-width="2" stroke-dasharray="5 3"/>`);
@@ -1901,14 +1944,121 @@ ${examples.join('\n\n')}`;
     catch (e) { u.select(); document.execCommand && document.execCommand('copy'); $('btnCopy').textContent = 'Copied ✓'; }
     setTimeout(() => $('btnCopy').textContent = 'Copy', 1500);
   };
-  $('btnExport').onclick = () => { $('exportText').value = JSON.stringify(P); $('dlgExport').showModal(); };
-  $('btnExpCopy').onclick = async () => {
-    const t = $('exportText');
-    try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand && document.execCommand('copy'); }
-    $('btnExpCopy').textContent = 'Copied ✓'; setTimeout(() => $('btnExpCopy').textContent = 'Copy', 1500);
+  // ---------- export: .json file, SudokuPad link, Logic Masters entry ----------
+  const exCh = new Channel();
+  const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0 };
+  const fileBase = () => (P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'puzzle';
+  async function copyFrom(btn, text, field) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { if (field) { field.select(); document.execCommand && document.execCommand('copy'); } }
+    const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+    btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = label; }, 1500);
+  }
+  $('btnExport').onclick = () => {
+    $('exportText').value = JSON.stringify(P);
+    ex.png = null;
+    const N = n(), opts = ['<option value="">nothing more</option>'];
+    const lines = [];
+    for (let k = 1; k <= N; k++) lines.push(`<option value="r${k}">row ${k}</option>`);
+    for (let k = 1; k <= N; k++) lines.push(`<option value="c${k}">column ${k}</option>`);
+    $('lmCodeA').innerHTML = lines.join(''); $('lmCodeB').innerHTML = opts.concat(lines).join('');
+    $('lmCodeA').value = 'r' + Math.ceil(N / 2); $('lmCodeB').value = '';
+    $('dlgExport').showModal();
+    exportTab(ex.tab);
   };
-  $('btnExpDl').onclick = () =>
-    downloadJSON(P, (P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.acesudoku.json');
+  document.querySelectorAll('#expTabs button').forEach(b => { b.onclick = () => exportTab(b.dataset.t); });
+  function exportTab(t) {
+    ex.tab = t;
+    document.querySelectorAll('#expTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    document.querySelectorAll('#dlgExport [data-pane]').forEach(el => { el.hidden = el.dataset.pane !== t; });
+    if (t === 'spad') refreshSpad();
+    if (t === 'lmd') { refreshLmdImage(); refreshLmd(); }
+    if (t !== 'json') showShort();
+  }
+  // The solution is worked out once per version of the puzzle: SudokuPad checks it, Logic Masters needs a code from it.
+  async function exportSolution() {
+    const key = JSON.stringify(P);
+    if (ex.solKey === key && ex.sol) return ex.sol;
+    ex.solKey = key; ex.sol = null;
+    const r = await exCh.run('solve', { timeLimit: 20000 }, null);
+    if (r.cancelled) return null;
+    const sol = r.error ? { error: r.error } : { solution: r.solution, unique: r.count === 1 && !r.timedOut, count: r.count, timedOut: r.timedOut };
+    if (ex.solKey === key) ex.sol = sol;
+    return sol;
+  }
+  const solNote = (s, ok) => !s ? 'Checking the solution…'
+    : s.error ? `<span class="bad">Solver error: ${esc(s.error)}</span>`
+    : s.unique ? `<span class="ok">✓</span> ${ok}`
+    : s.timedOut ? '<span class="bad">The solver timed out, so uniqueness is unknown.</span>'
+    : s.count === 0 ? '<span class="bad">The puzzle has no solution.</span>'
+    : '<span class="bad">The puzzle has more than one solution.</span>';
+  const spadOpts = s => ({ lineW: LINE_W, customWidth: CW, solution: s && s.unique ? s.solution : null });
+  const spadUrl = s => EXPORT.sudokuPadUrl(P, spadOpts(s));
+
+  async function refreshSpad() {
+    $('spUrl').value = spadUrl(null); $('spMsg').innerHTML = solNote(null);
+    const s = await exportSolution();
+    if (!s || ex.tab !== 'spad') return;
+    $('spUrl').value = spadUrl(s);
+    $('spMsg').innerHTML = solNote(s, 'Unique solution: SudokuPad will tell solvers when they have solved it.') +
+      (s.unique ? '' : ' The link works, but SudokuPad won\'t check the answer.');
+  }
+  // A short link is kept with the puzzle along with the fingerprint of the puzzle it was made for:
+  // after an edit it would open the old version, so it is flagged and the Logic Masters text uses the long link.
+  const shortState = () => !P.spLink ? 'none' : P.spLink.sig === EXPORT.puzzleSig(P) ? 'ok' : 'stale';
+  function showShort(msg) {
+    const stt = shortState();
+    if (document.activeElement !== $('spShort')) $('spShort').value = P.spLink ? P.spLink.url : '';
+    $('spShortMsg').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> Short link for the puzzle as it is now.'
+      : stt === 'stale' ? '<span class="bad">You have changed the puzzle since this short link was made, so it opens the old version. Make a new one in SudokuPad and paste it here.</span>' : '');
+    $('lmLinkNote').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> The text links to the short link.'
+      : stt === 'stale' ? '<span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
+      : 'The text uses the long link. To use a short one, paste it in the SudokuPad tab.');
+  }
+  $('spShort').addEventListener('input', () => {
+    const v = $('spShort').value.trim();
+    if (v && !EXPORT.isSudokuPadUrl(v)) return showShort('<span class="bad">That isn\'t a SudokuPad link: it should start with https://sudokupad.app/</span>');
+    if (v) P.spLink = { url: v, sig: EXPORT.puzzleSig(P) }; else delete P.spLink;
+    save(); showShort();
+  });
+  $('spCopy').onclick = () => copyFrom($('spCopy'), $('spUrl').value, $('spUrl'));
+  $('spOpen').onclick = () => window.open($('spUrl').value, '_blank', 'noopener');
+
+  async function refreshLmdImage() {
+    const size = +$('lmSize').value;
+    if (ex.png && ex.pngSize === size) return;
+    ex.pngSize = size;
+    const blob = await puzzlePng(size);
+    if (ex.pngSize !== size) return;
+    if (ex.pngUrl) URL.revokeObjectURL(ex.pngUrl);
+    ex.png = blob; ex.pngUrl = URL.createObjectURL(blob);
+    $('lmImg').src = ex.pngUrl;
+    const im = new Image(); im.onload = () => { $('lmImgInfo').textContent = `${im.width} × ${im.height} px, PNG`; }; im.src = ex.pngUrl;
+  }
+  $('lmSize').onchange = refreshLmdImage;
+  $('lmPng').onclick = async () => {
+    await refreshLmdImage();
+    const a = document.createElement('a');
+    a.href = ex.pngUrl; a.download = fileBase() + '.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  async function refreshLmd() {
+    const s = ex.solKey === JSON.stringify(P) ? ex.sol : null;
+    $('lmTitle').value = P.title || '';
+    const link = shortState() === 'ok' ? P.spLink.url : spadUrl(s);
+    $('lmHtml').value = EXPORT.lmdHtml(P, { imageId: $('lmImgId').value, link: $('lmLink').checked ? link : '' });
+    $('lmMsg').innerHTML = solNote(s, 'Unique solution.') + (s && !s.unique ? ' Logic Masters expects exactly one solution.' : '') +
+      (s && s.timedOut && s.solution ? ' The code below is from the solution it found.' : '');
+    const parts = [$('lmCodeA').value, $('lmCodeB').value].filter(Boolean);
+    // no code for a puzzle with several solutions: it would only match one of them
+    const code = s && s.solution && (s.unique || s.timedOut) ? EXPORT.solutionCode(s.solution, n(), parts) : null;
+    $('lmCode').value = code ? code.code : ''; $('lmCodeEn').value = code ? code.en : ''; $('lmCodeDe').value = code ? code.de : '';
+    if (!s) { const r = await exportSolution(); if (r && ex.tab === 'lmd') refreshLmd(); }
+  }
+  for (const id of ['lmImgId', 'lmLink', 'lmCodeA', 'lmCodeB']) $(id).addEventListener(id === 'lmImgId' ? 'input' : 'change', refreshLmd);
+  document.querySelectorAll('#dlgExport [data-copy]').forEach(b => { b.onclick = () => copyFrom(b, $(b.dataset.copy).value, $(b.dataset.copy)); });
+  $('btnExpCopy').onclick = () => copyFrom($('btnExpCopy'), $('exportText').value, $('exportText'));
+  $('btnExpDl').onclick = () => downloadJSON(P, fileBase() + '.acesudoku.json');
   $('fileImport').onchange = async e => {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
