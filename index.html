@@ -155,6 +155,39 @@
   </form>
 </dialog>
 
+<dialog id="dlgCustom" class="wide">
+  <div id="cfHead"></div>
+  <details id="cfAI" class="cfai">
+    <summary>Describe it in words and let an AI write it</summary>
+    <p class="muted">Any AI chat (Claude, ChatGPT, Gemini…) can turn a description into a formula for this site. Nothing is sent from here: you copy a prompt into the chat and paste its answer back.</p>
+    <h4>1. Describe it</h4>
+    <textarea id="aiDesc" rows="3"></textarea>
+    <div class="row" style="margin-top:6px"><button type="button" id="aiCopy" class="accent">Copy prompt</button><button type="button" id="aiExample">Try an example</button></div>
+    <details><summary>Show the prompt</summary><textarea id="aiPrompt" rows="10" readonly class="mono"></textarea></details>
+    <h4>2. Paste the AI's answer</h4>
+    <textarea id="aiAnswer" rows="5" class="mono" placeholder="Paste the whole reply here (or any constraint JSON)." spellcheck="false"></textarea>
+    <div id="aiMsg" class="out cmsg"></div>
+    <div class="row end"><button type="button" id="aiReview" class="accent">Fill in the form</button></div>
+    <details class="airef"><summary>What you can make, with examples</summary><div id="aiRef" class="fhelp"></div></details>
+  </details>
+  <form method="dialog" id="customForm"></form>
+</dialog>
+
+<dialog id="dlgLib" class="wide">
+  <form method="dialog">
+    <h3>Constraint library</h3>
+    <p class="muted">Constraints you create are kept in this browser. Adding one copies it into the puzzle, so it travels with share links and exports.</p>
+    <div id="libList" class="liblist"></div>
+    <div id="libMsg" class="out cmsg"></div>
+    <div class="row wrap">
+      <label class="btn" title="Add the constraints from a .json file (a library export, a puzzle export or a single constraint)">Import file…<input type="file" id="libFile" accept=".json,application/json" hidden></label>
+      <button type="button" id="libExport" title="Download your library as a .json file, to back it up or move it to another browser">Export library</button>
+    </div>
+    <div class="row end"><button type="button" id="libNew" title="Make a line, cage, dot, cell mark or outside clue">New constraint…</button><button type="button" id="libNewRule" title="Make a rule that applies to the whole grid">New global rule…</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+
 <script src="constraints.js"></script>
 <script src="app.js"></script>
 </body>

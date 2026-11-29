@@ -36,7 +36,7 @@
       size: n, digits: squish ? 9 : n, squish: !!squish,
       regions: squish ? new Array(49).fill(-1) : SV.defaultRegions(n),
       givens: new Array(n * n).fill(0),
-      global: {}, items: []
+      global: {}, items: [], custom: []
     };
   };
   SV.SQUISH_OFFSETS = [0, 2, 4];
@@ -62,7 +62,8 @@
     if (T.kind === 'outside') {
       let [r, c] = it.o; const out = [];
       const inside = (r, c) => r >= 0 && c >= 0 && r < n && c < n;
-      if (it.type === 'littlekiller') {
+      if (it.type === 'littlekiller' || (T.custom && T.def.scope === 'diagonal')) {
+        if (!Array.isArray(it.d)) return out;
         const [dr, dc] = it.d;
         r += dr; c += dc;
         while (inside(r, c)) { out.push(r * n + c); r += dr; c += dc; }
@@ -260,27 +261,6 @@
     build(it, X) { pairsAlong(it.cells, 1, X, (a, b) => (a + b) % 2 === 1); }
   });
 
-  // Custom binary constraints
-  def('hamming', {
-    label: 'Hamming line', kind: 'line', group: 'Binary', color: '#14a3a3',
-    rule: 'Hamming lines (teal): write digits in binary, 1 = 0001 … 9 = 1001. Adjacent digits on a Hamming line differ in exactly one binary place, e.g. 5 (0101) and 7 (0111).',
-    build(it, X) { pairsAlong(it.cells, 1, X, (a, b) => popcount(a ^ b) === 1); }
-  });
-  def('xor', {
-    label: 'XOR cage', kind: 'cage', group: 'Binary', valued: true, color: '#777',
-    rule: 'Grey XOR cages: digits don\'t repeat. Write the digits in binary and stack them: every column contains an even number of 1s, i.e. the bitwise XOR of the digits is 0. If the cage has a clue (⊕N), the XOR of its digits equals N instead.',
-    build(it, X) {
-      const t = it.value || 0;
-      X.alldiff(it.cells);
-      X.generic(it.cells, vals => {
-        if (!distinctKnown(vals)) return false;
-        let x = 0;
-        for (const v of vals) { if (!v) return true; x ^= v; }
-        return x === t;
-      });
-    }
-  });
-
   // Cages / regions
   def('killer', {
     label: 'Killer cage', kind: 'cage', group: 'Cages', valued: true, color: '#222',
@@ -405,6 +385,307 @@
     }
   });
 
+  // ---------- custom constraints ----------
+  // A custom constraint is plain data stored in the puzzle (p.custom), so it travels with share
+  // links and exports. Its rule is a formula in a small language that is parsed into closures and
+  // never eval'd: opening a stranger's puzzle can't run their code.
+
+  // Which cells a formula looks at, per shape. The names a formula may use depend on this.
+  SV.CUSTOM_SCOPES = {
+    line: ['adjacent', 'allpairs', 'group', 'cell'],
+    cage: ['group', 'allpairs', 'cell'],
+    edge: ['pair'],
+    cell: ['cell', 'neighbours'],
+    outside: ['row', 'diagonal'],
+    global: ['orthogonal', 'diagonal-pairs', 'king', 'knight', 'every-cell', 'rows-columns']
+  };
+  SV.SCOPE_LABELS = {
+    adjacent: 'Each pair of neighbouring cells along the line (a, then b)',
+    allpairs: 'Every pair of cells (a, b)',
+    group: 'All the digits together',
+    cell: 'Each cell on its own (d)',
+    pair: 'The two cells (a = top/left, b = bottom/right)',
+    neighbours: 'The marked cell (a) and each orthogonal neighbour (b)',
+    row: 'The row or column it points into, read from the clue',
+    diagonal: 'The diagonal its arrow points along, read from the clue (like a little killer)',
+    orthogonal: 'Every pair of orthogonally neighbouring cells (a = above / left)',
+    'diagonal-pairs': 'Every pair of diagonally neighbouring cells (a = the upper one)',
+    king: 'Every pair of cells a king\'s move apart (a = above / left)',
+    knight: 'Every pair of cells a knight\'s move apart (a = the upper one)',
+    'every-cell': 'Every cell on its own (d, with its row r and column c)',
+    'rows-columns': 'Every row (left to right) and every column (top to bottom), all digits together'
+  };
+  // Which set of names (SV.FORMULA_NAMES) a scope's formula uses.
+  SV.SCOPE_NAMES = { adjacent: 'pair', allpairs: 'pair', pair: 'pair', neighbours: 'pair', orthogonal: 'pair', 'diagonal-pairs': 'pair', king: 'pair', knight: 'pair',
+    cell: 'cell', 'every-cell': 'gcell', group: 'group', row: 'group', diagonal: 'group', 'rows-columns': 'group' };
+  SV.FORMULA_NAMES = {
+    pair: { a: 'first digit', b: 'second digit', N: 'the clue' },
+    cell: { d: 'the digit', i: 'its position (1 = first)', len: 'number of cells', N: 'the clue' },
+    gcell: { d: 'the digit', r: 'its row (1 = top)', c: 'its column (1 = left)', box: 'its box or region (1 = first, 0 = none)' },
+    group: {
+      sum: 'sum', product: 'product', min: 'smallest', max: 'largest', len: 'number of cells', xor: 'bitwise XOR of all digits',
+      first: 'first digit', last: 'last digit', distinct: 'number of different digits', odd: 'how many are odd', even: 'how many are even',
+      seen: 'how many digits are bigger than every digit before them (skyscrapers seen from the start)', N: 'the clue'
+    }
+  };
+  // name: [min args, max args, group-only?]
+  const FUNCS = {
+    abs: [1, 1], min: [1, 9], max: [1, 9], popcount: [1, 1], prime: [1, 1], if: [3, 3],
+    count: [1, 1, true], at: [1, 1, true], pos: [1, 1, true], sumrange: [2, 2, true]
+  };
+  const isPrime = x => { if (x < 2 || x !== Math.floor(x)) return false; for (let k = 2; k * k <= x; k++) if (x % k === 0) return false; return true; };
+  const pyMod = (x, y) => x - y * Math.floor(x / y);
+  const scopeNames = scope => SV.SCOPE_NAMES[scope] || 'group';
+
+  function tokenize(src) {
+    const re = /\s*(?:(\d+)|([A-Za-z_]\w*)|(\*\*|\/\/|==|!=|<>|<=|>=|&&|\|\||[-+*/%^&|!<>=(),]))/y, out = [];
+    let m;
+    while (re.lastIndex < src.length) {
+      const at = re.lastIndex;
+      if (!src.slice(at).trim()) break;
+      m = re.exec(src);
+      if (!m) throw new Error(`Unexpected character "${src.slice(at).trim()[0]}"`);
+      if (m[1]) out.push({ t: 'num', v: +m[1] });
+      else if (m[2]) out.push({ t: 'id', v: m[2] });
+      else out.push({ t: 'op', v: m[3] });
+    }
+    return out;
+  }
+  // Parses a formula into a function of a context object ({a, b, N} / {d, i, len, N} / group aggregates).
+  // Python-like: and/or/not, chained comparisons (1 <= d <= 3), ** power, // floor division, ^ XOR.
+  SV.compileFormula = function (src, scope) {
+    src = String(src == null ? '' : src);
+    if (src.length > 300) throw new Error('Formula is too long (300 characters max).');
+    const kind = scopeNames(scope), names = SV.FORMULA_NAMES[kind], uses = new Set();
+    const toks = tokenize(src);
+    if (!toks.length) throw new Error('The formula is empty.');
+    let k = 0;
+    const peek = () => toks[k], isOp = v => toks[k] && toks[k].t === 'op' && toks[k].v === v;
+    const isWord = v => toks[k] && toks[k].t === 'id' && toks[k].v === v;
+    const expect = v => { if (!isOp(v)) throw new Error(`Expected "${v}"` + (toks[k] ? ` before "${toks[k].v}"` : ' at the end')); k++; };
+    const bin = (next, ops) => () => {
+      let l = next();
+      for (;;) {
+        const op = ops.find(o => isOp(o)); if (!op) return l;
+        k++; const r = next(), a = l;
+        l = { '|': c => a(c) | r(c), '^': c => a(c) ^ r(c), '&': c => a(c) & r(c), '+': c => a(c) + r(c), '-': c => a(c) - r(c),
+          '*': c => a(c) * r(c), '/': c => a(c) / r(c), '//': c => Math.floor(a(c) / r(c)), '%': c => pyMod(a(c), r(c)) }[op];
+      }
+    };
+    const atom = () => {
+      const t = peek();
+      if (!t) throw new Error('The formula ends too early.');
+      k++;
+      if (t.t === 'num') { const v = t.v; return () => v; }
+      if (t.t === 'op' && t.v === '(') { const e = orE(); expect(')'); return e; }
+      if (t.t !== 'id') throw new Error(`Unexpected "${t.v}"`);
+      if (t.v === 'true') return () => 1;
+      if (t.v === 'false') return () => 0;
+      if (isOp('(')) {
+        const f = FUNCS[t.v];
+        if (!f) throw new Error(`Unknown function "${t.v}". Functions: ${Object.keys(FUNCS).filter(n => kind === 'group' || !FUNCS[n][2]).join(', ')}.`);
+        if (f[2] && kind !== 'group') throw new Error(`"${t.v}()" only works when the rule looks at all the digits together.`);
+        k++;
+        const args = [];
+        if (!isOp(')')) { args.push(orE()); while (isOp(',')) { k++; args.push(orE()); } }
+        expect(')');
+        if (args.length < f[0] || args.length > f[1]) throw new Error(`"${t.v}()" takes ${f[0] === f[1] ? f[0] : f[0] + ' or more'} value${f[1] > 1 ? 's' : ''}.`);
+        const [x, y, z] = args;
+        switch (t.v) {
+          case 'abs': return c => Math.abs(x(c));
+          case 'popcount': return c => popcount(x(c) >>> 0);
+          case 'prime': return c => isPrime(x(c)) ? 1 : 0;
+          case 'if': return c => x(c) ? y(c) : z(c);
+          case 'min': return c => Math.min(...args.map(g => g(c)));
+          case 'max': return c => Math.max(...args.map(g => g(c)));
+          case 'count': return c => { const v = x(c); let n = 0; for (const w of c.vals) if (w === v) n++; return n; };
+          case 'at': return c => { const v = c.vals[x(c) - 1]; return v == null ? NaN : v; };
+          case 'pos': return c => c.vals.indexOf(x(c)) + 1;
+          // sum of the digits from position i to position j (either order, both included); NaN if out of range
+          case 'sumrange': return c => {
+            const i = x(c), j = y(c), lo = Math.min(i, j), hi = Math.max(i, j), vals = c.vals;
+            if (!(lo >= 1 && hi <= vals.length) || lo !== Math.floor(lo) || hi !== Math.floor(hi)) return NaN;
+            let s = 0; for (let q = lo - 1; q < hi; q++) s += vals[q]; return s;
+          };
+        }
+      }
+      if (!(t.v in names)) throw new Error(`Unknown name "${t.v}". You can use: ${Object.keys(names).join(', ')}.`);
+      uses.add(t.v);
+      const name = t.v;
+      return c => c[name];
+    };
+    const powE = () => { const b = atom(); if (isOp('**')) { k++; const e = unE(); return c => b(c) ** e(c); } return b; };
+    const unE = () => {
+      if (isOp('-')) { k++; const e = unE(); return c => -e(c); }
+      if (isOp('+')) { k++; return unE(); }
+      return powE();
+    };
+    const mulE = bin(unE, ['*', '//', '/', '%']);
+    const addE = bin(mulE, ['+', '-']);
+    const andB = bin(addE, ['&']);
+    const xorB = bin(andB, ['^']);
+    const orB = bin(xorB, ['|']);
+    const CMP = { '==': (x, y) => x === y, '=': (x, y) => x === y, '!=': (x, y) => x !== y, '<>': (x, y) => x !== y,
+      '<': (x, y) => x < y, '<=': (x, y) => x <= y, '>': (x, y) => x > y, '>=': (x, y) => x >= y };
+    const cmpE = () => {
+      const first = orB(), terms = [first], ops = [];
+      while (toks[k] && toks[k].t === 'op' && CMP[toks[k].v]) { ops.push(CMP[toks[k].v]); k++; terms.push(orB()); }
+      if (!ops.length) return first;
+      return c => { let l = terms[0](c); for (let j = 0; j < ops.length; j++) { const r = terms[j + 1](c); if (!ops[j](l, r)) return 0; l = r; } return 1; };
+    };
+    const notE = () => { if (isWord('not') || isOp('!')) { k++; const e = notE(); return c => e(c) ? 0 : 1; } return cmpE(); };
+    const andE = () => { let l = notE(); while (isWord('and') || isOp('&&')) { k++; const a = l, r = notE(); l = c => a(c) && r(c); } return l; };
+    function orE() { let l = andE(); while (isWord('or') || isOp('||')) { k++; const a = l, r = andE(); l = c => a(c) || r(c); } return l; }
+    const fn = orE();
+    if (k < toks.length) throw new Error(`Unexpected "${toks[k].v}"`);
+    return { fn, uses };
+  };
+
+  // Fills the aggregates a "group" formula reads, for one assignment of digits. The solver calls
+  // this a lot, so it reuses one context object and computes only what the formula uses.
+  function groupFiller(uses) {
+    const need = n => uses.has(n);
+    const nSum = need('sum'), nProd = need('product'), nMin = need('min'), nMax = need('max'), nXor = need('xor'),
+      nOdd = need('odd') || need('even'), nDist = need('distinct'), nSeen = need('seen');
+    return (c, vals) => {
+      let sum = 0, product = 1, min = 99, max = 0, xor = 0, odd = 0, seen = 0, top = 0, vis = 0;
+      for (let j = 0; j < vals.length; j++) {
+        const v = vals[j];
+        if (nSum) sum += v; if (nProd) product *= v; if (nMin && v < min) min = v; if (nMax && v > max) max = v;
+        if (nXor) xor ^= v; if (nOdd && (v & 1)) odd++; if (nDist) seen |= 1 << v;
+        if (nSeen && v > top) { top = v; vis++; }
+      }
+      c.vals = vals; c.sum = sum; c.product = product; c.min = min; c.max = max; c.xor = xor; c.seen = vis;
+      c.odd = odd; c.even = vals.length - odd; c.len = vals.length; c.first = vals[0]; c.last = vals[vals.length - 1]; c.distinct = popcount(seen);
+      return c;
+    };
+  }
+
+  SV.groupContext = (vals, N) => groupFiller({ has: () => true })({ N }, vals);
+
+  // Turns a stored definition into an entry of SV.TYPES.
+  function customType(d) {
+    const t = { id: d.id, custom: true, def: d, label: d.label, kind: d.kind, group: 'Custom', valued: d.valued, color: d.style.color,
+      rule: d.rule || `${d.label}: ${d.formula || 'digits don\'t repeat'}.` };
+    if (d.kind === 'edge') t.edgeGroup = d.id;
+    let fn = null, uses = null;
+    if (d.formula.trim()) { try { ({ fn, uses } = SV.compileFormula(d.formula, d.scope)); } catch (e) { t.error = e.message; } }
+    // pair rules only ever see digits 1..9: tabulate once so the solver's inner loops do a lookup
+    const pairFn = N => {
+      const tab = new Uint8Array(100);
+      for (let a = 1; a <= 9; a++) for (let b = 1; b <= 9; b++) tab[a * 10 + b] = fn({ a, b, N }) ? 1 : 0;
+      return (a, b) => tab[a * 10 + b] === 1;
+    };
+    // A group formula can only judge complete assignments. distinct: the cells can't repeat (a house,
+    // or "unique"), so partial assignments with a repeat are rejected early, which makes the solver's
+    // GAC enumeration cheap enough to allow a bigger budget on long groups (measured on rows of 9).
+    const groupTest = (cells, N, distinct) => {
+      const fill = groupFiller(uses), ctx = { N };
+      // complete assignments are cached by their digits: a typed array for small groups, a capped map otherwise
+      const small = cells.length <= 5, memo = small ? new Uint8Array(10 ** cells.length) : new Map();
+      return vals => {
+        let key = 0;
+        for (let j = 0; j < vals.length; j++) { const v = vals[j]; if (!v) return !distinct || distinctKnown(vals); key = key * 10 + v; }
+        const m = small ? memo[key] : memo.get(key);
+        if (m) return m === 1;
+        const ok = !(distinct && !distinctKnown(vals)) && !!fn(fill(ctx, vals));
+        if (small) memo[key] = ok ? 1 : 2; else if (memo.size < 300000) memo.set(key, ok ? 1 : 2);
+        return ok;
+      };
+    };
+    const addGroup = (X, cells, N, distinct) => X.generic(cells, groupTest(cells, N, distinct), distinct && cells.length > 5 ? 600000 : 0);
+    t.build = (it, X) => {
+      if (t.error || d.kind === 'global') return;
+      const cells = d.kind === 'outside' ? SV.cellsOf(it, X.n) : it.cells;
+      if (!cells.length) return;
+      if (d.unique) X.alldiff(cells);
+      if (!fn) return;
+      let N = it.value;
+      if (N == null || N === '') { if (d.valued && d.dflt == null) return; N = d.dflt == null ? 0 : d.dflt; }
+      const pair = SV.SCOPE_NAMES[d.scope] === 'pair' ? pairFn(N) : null;
+      switch (d.scope) {
+        case 'adjacent': pairsAlong(cells, 1, X, pair); break;
+        case 'allpairs': for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) X.rel(cells[i], cells[j], pair); break;
+        case 'pair': X.rel(cells[0], cells[1], pair); break;
+        case 'neighbours': for (const nb of X.orth(cells[0])) X.rel(cells[0], nb, pair); break;
+        case 'cell': cells.forEach((c, i) => X.unary(c, v => !!fn({ d: v, i: i + 1, len: cells.length, N }))); break;
+        default: addGroup(X, cells, N, d.unique || d.scope === 'row');   // group, row (a house: no repeats), diagonal
+      }
+    };
+    // a whole-grid rule: applied by buildModel when the puzzle switches it on (p.global[id])
+    t.buildGlobal = (X, p) => {
+      if (t.error || !fn) return;
+      const n = X.n, inside = (r, c) => r >= 0 && c >= 0 && r < n && c < n;
+      const moves = { orthogonal: [[0, 1], [1, 0]], 'diagonal-pairs': [[1, 1], [1, -1]], king: [[0, 1], [1, 0], [1, 1], [1, -1]],
+        knight: [[1, 2], [2, 1], [1, -2], [2, -1]] }[d.scope];
+      if (moves) {
+        const pair = pairFn(0);
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) for (const [dr, dc] of moves)
+          if (inside(r + dr, c + dc)) X.rel(r * n + c, (r + dr) * n + c + dc, pair);
+      } else if (d.scope === 'every-cell') {
+        for (let i = 0; i < n * n; i++) {
+          const ctx = { r: Math.floor(i / n) + 1, c: i % n + 1, box: X.regionOf(i) + 1 };
+          X.unary(i, v => { ctx.d = v; return !!fn(ctx); });
+        }
+      } else if (d.scope === 'rows-columns') {
+        for (let k = 0; k < n; k++) {
+          const row = [], col = [];
+          for (let j = 0; j < n; j++) { row.push(k * n + j); col.push(j * n + k); }
+          addGroup(X, row, 0, true); addGroup(X, col, 0, true);
+        }
+      }
+    };
+    return t;
+  }
+
+  const ENUM = {
+    line: { width: ['medium', 'thin', 'thick'], pattern: ['solid', 'dashed', 'dotted'], ends: ['none', 'bulb', 'circles'] },
+    cage: { border: ['dashed', 'solid', 'none'], fill: ['none', 'light', 'strong'] },
+    edge: { shape: ['dot', 'ring', 'square', 'letter'] },
+    cell: { shape: ['circle', 'square', 'diamond', 'tint'] },
+    outside: { frame: ['none', 'circle', 'square'] },
+    global: {}
+  };
+  SV.CUSTOM_STYLE_OPTIONS = ENUM;
+  // Validates a definition from anywhere (share link, file, library): unknown fields are dropped,
+  // text is length-limited and colours must be #rrggbb, so nothing can be injected into the page.
+  SV.cleanCustom = function (d) {
+    if (!d || typeof d !== 'object' || !SV.CUSTOM_SCOPES[d.kind]) return null;
+    const id = String(d.id || '');
+    if (!/^[A-Za-z][\w-]{0,39}$/.test(id) || (T[id] && !T[id].custom)) return null;
+    const kind = d.kind, str = (s, n) => String(s == null ? '' : s).slice(0, n);
+    const s = d.style && typeof d.style === 'object' ? d.style : {};
+    const style = { color: /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color.toLowerCase() : '#888888' };
+    for (const [key, opts] of Object.entries(ENUM[kind])) style[key] = opts.includes(s[key]) ? s[key] : opts[0];
+    if (kind === 'cage') style.prefix = str(s.prefix, 3);
+    if (kind === 'edge') style.letter = str(s.letter, 2);
+    // lines and cages may take a clue and forbid repeats; outside clues always take a clue
+    const canClue = kind === 'line' || kind === 'cage', valued = kind === 'outside' || (canClue && !!d.valued);
+    const dflt = valued && d.dflt !== '' && d.dflt != null && Number.isFinite(+d.dflt) ? Math.round(+d.dflt) : null;
+    return {
+      id, label: str(d.label, 40).trim() || 'Custom constraint', kind,
+      scope: SV.CUSTOM_SCOPES[kind].includes(d.scope) ? d.scope : SV.CUSTOM_SCOPES[kind][0],
+      formula: str(d.formula, 300), unique: canClue && !!d.unique, valued, dflt,
+      rule: str(d.rule, 600), style
+    };
+  };
+  // Registers the puzzle's custom types (replacing those of any previous puzzle).
+  SV.setCustom = function (list) {
+    for (const id of Object.keys(T)) if (T[id].custom) delete T[id];
+    for (const d of list || []) if (d && !T[d.id]) T[d.id] = customType(d);
+  };
+
+  // Built-in examples of custom constraints. Their ids match the old hand-coded types, so older
+  // puzzles and share links that use 'hamming' / 'xor' keep working (see normalize in app.js).
+  SV.CUSTOM_EXAMPLES = [
+    { id: 'hamming', label: 'Hamming line', kind: 'line', scope: 'adjacent', formula: 'popcount(a ^ b) == 1',
+      rule: 'Hamming lines (teal): write digits in binary, 1 = 0001 … 9 = 1001. Adjacent digits on a Hamming line differ in exactly one binary place, e.g. 5 (0101) and 7 (0111).',
+      style: { color: '#14a3a3', width: 'medium', pattern: 'dashed', ends: 'none' } },
+    { id: 'xor', label: 'XOR cage', kind: 'cage', scope: 'group', formula: 'xor == N', unique: true, valued: true, dflt: 0,
+      rule: 'Grey XOR cages: digits don\'t repeat. Write the digits in binary and stack them: every column contains an even number of 1s, i.e. the bitwise XOR of the digits is 0. If the cage has a clue (⊕N), the XOR of its digits equals N instead.',
+      style: { color: '#555555', border: 'dashed', fill: 'light', prefix: '⊕' } }
+  ];
+
   SV.GLOBALS = [
     ['diag1', 'Diagonal ↘', 'Digits may not repeat on the ↘ diagonal.'],
     ['diag2', 'Diagonal ↗', 'Digits may not repeat on the ↗ diagonal.'],
@@ -444,7 +725,8 @@
         for (let x = 1; x <= D; x++) for (let y = 1; y <= D; y++) if (fn(x, y)) { fwd[x] |= 1 << y; rev[y] |= 1 << x; }
         add({ k: 1, cells: [a, b], fwd, rev });
       },
-      generic(cells, test) { if (cells.length) add({ k: 2, cells: cells.slice(), test }); },
+      // limit: how many combinations GAC may enumerate (smaller for tests that can't judge partial assignments)
+      generic(cells, test, limit) { if (cells.length) add({ k: 2, cells: cells.slice(), test, limit: limit || GAC_LIMIT }); },
       // Runs of a line that stay inside one house: digits there are distinct, so check
       // "distinct + adjacent relation" together (much stronger than pair-by-pair).
       chain(cells, fn) {
@@ -511,7 +793,7 @@
     if (G.negW || G.negB || G.negX || G.negV) {
       const kro = new Set(), xv = new Set();
       for (const it of p.items) {
-        const t = T[it.type]; if (!t || t.kind !== 'edge') continue;
+        const t = T[it.type]; if (!t || t.kind !== 'edge' || t.custom) continue;
         const key = Math.min(...it.cells) + '-' + Math.max(...it.cells);
         (t.edgeGroup === 'kropki' ? kro : xv).add(key);
       }
@@ -527,6 +809,10 @@
           if (G.negV) { rule('negV'); X.rel(a, b, (x, y) => x + y !== 5); }
         }
       }
+    }
+    for (const id of Object.keys(G)) {
+      const t = T[id];
+      if (G[id] && t && t.custom && t.kind === 'global') { SRC = { kind: 'global', id, name: t.label }; t.buildGlobal(X, p); }
     }
     p.items.forEach((it, ix) => { const t = T[it.type]; SRC = { kind: 'item', ix, it }; if (t && t.build) t.build(it, X, p); });
     for (let i = 0; i < N; i++) M.cellCons.push([]);
@@ -615,9 +901,10 @@
       for (let i = 0; i < k; i++) { const m = cand[cells[i]]; vals[i] = POP[m] === 1 ? DIG[m][0] : 0; }
       return test(vals);
     };
-    // Up to GAC_LIMIT combinations are always enumerated. Bigger ones are tried with a budget;
+    // Up to con.limit (default GAC_LIMIT) combinations are always enumerated. Bigger ones are tried with a budget;
     // con.skip remembers a search-space size that ran out, so this constraint stops retrying.
-    if (prod === 1 || (prod > GAC_LIMIT && (!deepGAC || prod >= con.skip))) return knownOnly();
+    const limit = con.limit || GAC_LIMIT;
+    if (prod === 1 || (prod > limit && (!deepGAC || prod >= con.skip))) return knownOnly();
     // generalized arc consistency: find one supporting completion for every candidate (memoised)
     const memo = con._m || (con._m = new Map());
     let sup = memo.get(key);
@@ -625,7 +912,7 @@
     if (sup === undefined) {
       // The budget counts test() calls, so a big constraint whose test rejects partial fillings early
       // (a 9-cell line inside a box) is still checked, and a loose one is given up on quickly.
-      let budget = prod > GAC_LIMIT ? GAC_BUDGET : Infinity;
+      let budget = prod > limit ? GAC_BUDGET : Infinity;
       const tst = () => { if (--budget < 0) throw OVER; return test(vals); };
       sup = new Array(k).fill(0);
       const order = con.natural ? cells.map((_, i) => i) : cells.map((_, i) => i).sort((x, y) => POP[cand[cells[x]]] - POP[cand[cells[y]]]);
@@ -788,7 +1075,8 @@
     if (t.kind === 'line' || t.kind === 'edge') return `${t.label}${v} ${nm(cells[0])}–${nm(cells[cells.length - 1])}`;
     if (t.kind === 'outside') {
       const [r] = it.o;
-      return `${t.label}${v} on ` + (it.type === 'littlekiller' ? `the diagonal from ${nm(cells[0])}` : r < 0 || r >= n ? `column ${cells[0] % n + 1}` : `row ${Math.floor(cells[0] / n) + 1}`);
+      const diag = it.type === 'littlekiller' || (t.custom && t.def.scope === 'diagonal');
+      return `${t.label}${v} on ` + (diag ? `the diagonal from ${nm(cells[0])}` : r < 0 || r >= n ? `column ${cells[0] % n + 1}` : `row ${Math.floor(cells[0] / n) + 1}`);
     }
     if (t.kind === 'cell') return `${t.label} cell ${nm(cells[0])}`;
     return `${t.label}${v} at ${cellsText(cells, n)}`;
@@ -1088,6 +1376,7 @@
 
   SV.run = function (op, p, values, opts) {
     opts = opts || {};
+    SV.setCustom((p.custom || []).map(SV.cleanCustom).filter(Boolean));
     if (op === 'step' || op === 'path') return stepOp(op, p, values, opts);
     const M = SV.buildModel(p);
     const cand = SV.initialCand(M, p, values);
@@ -1158,6 +1447,7 @@
       out.push(`Normal sudoku rules apply: place the digits 1–${D} once each in every row, column${hasRegions ? ' and ' + (SV.BOX[n] && JSON.stringify(p.regions) === JSON.stringify(SV.defaultRegions(n)) ? 'box' : 'bold region') : ''}.`);
     }
     for (const [k, , txt] of SV.GLOBALS) if (p.global && p.global[k]) out.push(txt);
+    for (const id of Object.keys(T)) if (T[id].custom && T[id].kind === 'global' && p.global && p.global[id]) out.push(T[id].rule);
     const used = new Set(p.items.map(i => i.type));
     for (const id of Object.keys(T)) if (used.has(id)) {
       let r = T[id].rule;

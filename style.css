@@ -142,3 +142,55 @@ dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px;
 .seg.entry button { flex: 1; padding: 5px 1px; font-size: 12px; }
 .numpad .pensw { display: block; width: 60%; height: 6px; border-radius: 3px; }
 .numpad.m-pen button.cur { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+/* custom constraints */
+.tool.ctool { justify-content: center; border-style: dashed; color: var(--muted); }
+.tool.ctool:hover { color: var(--ink); }
+.tool.broken span { text-decoration: underline wavy #c62828; }
+dialog.wide { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+dialog h4 { margin: 6px 0 0; font-size: 12px; color: var(--muted); font-weight: 650; }
+dialog label.chk { flex-direction: row; }
+.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.cform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 10px; }
+.cform .span { grid-column: 1 / -1; }
+.cform p { margin: 0; font-size: 12.5px; line-height: 1.45; }
+.cintro { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; }
+.cform input.err { border-color: #c62828; }
+#cfNames, #cfCheck { font-size: 12.5px; line-height: 1.45; }
+#cfNames code, .fhelp code { font-family: ui-monospace, Consolas, monospace; background: #f1ede4; border-radius: 3px; padding: 0 3px; }
+#cfCheck .ok { color: #1f8a4c; font-weight: 600; } #cfCheck .bad { color: #c62828; }
+.cpreview { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.cpreview svg, .libicon svg { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 5px; background: #fff; display: block; }
+.fhelp { font-size: 12.5px; line-height: 1.5; }
+.fhelp p { margin: 6px 0; }
+details summary { cursor: pointer; font-size: 13px; }
+.liblist { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.librow { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: #fff; }
+.libtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.libtxt .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmsg { margin: 4px 0; }
+.cglobal { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
+.cglobal label { flex: 1; min-width: 0; }
+.cglobal label.broken span { text-decoration: underline wavy #c62828; }
+button.mini { padding: 1px 6px; font-size: 12px; line-height: 1.4; }
+button.addrule { grid-column: 1 / -1; justify-self: start; margin-top: 4px; border-style: dashed; color: var(--muted); }
+.cmsg .ok { color: #1f8a4c; font-weight: 600; } .cmsg .bad, p.bad { color: #c62828; }
+.row.wrap { flex-wrap: wrap; }
+.cfai { border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; margin-bottom: 10px; background: #fff; }
+.cfai > summary { font-size: 13px; font-weight: 600; cursor: pointer; }
+.cfai > p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; }
+.cfai h4 { margin: 12px 0 4px; }
+.cfai details { margin-top: 6px; }
+.cfai details textarea { margin-top: 4px; font-size: 11.5px; }
+.cnote { margin: 0 0 10px; font-size: 12.5px; color: #1f8a4c; font-weight: 600; }
+.airef { border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: #fff; }
+.airef[open] summary { margin-bottom: 4px; }
+.airef code { font-family: ui-monospace, Consolas, monospace; background: #f1ede4; border-radius: 3px; padding: 0 3px; }
+.reftab { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 4px 0; }
+.reftab th, .reftab td { text-align: left; vertical-align: top; padding: 4px 6px; border-top: 1px solid var(--line); }
+.reftab th { font-weight: 650; white-space: nowrap; }
+.reftab.more td:first-child { width: 30px; }
+.refex { display: flex; gap: 10px; align-items: flex-start; border-left: 3px solid #c77dff; padding-left: 8px; }
+.refex p { margin: 4px 0; }
+.refex pre { margin: 6px 0; padding: 6px 8px; background: #f7f4ee; border-radius: 5px; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 560px) { .cform { grid-template-columns: 1fr; } }

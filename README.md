@@ -48,10 +48,44 @@ Objects of the same type can't be stacked: a line can't run along a segment of a
 - **Global rules:** diagonals, anti-king, anti-knight, non-consecutive, disjoint groups, negative kropki and negative X/V
 - **Grids:** 4×4 to 9×9, plus **Squishdoku** (7×7 grid, digits 1–9, nine overlapping 3×3 boxes)
 
-Two binary constraints that aren't found elsewhere:
+### Custom constraints
 
-- **Hamming line** (teal, dashed centre): adjacent digits differ in exactly one binary place (1 = 0001 … 9 = 1001).
-- **XOR cage** (grey): no repeats, and the bitwise XOR of the digits is 0, i.e. each binary column has an even number of 1s. With a clue N, the XOR equals N.
+Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own drawn constraint without writing code (global rules have their own button, below):
+
+- **Shape:** line, cage, dot between two cells, or cell mark.
+- **What the rule looks at:** each pair of neighbouring cells on a line, every pair of cells, all the digits together, each cell on its own, or a marked cell and its orthogonal neighbours.
+- **Formula:** a condition that is true when the digits are allowed, e.g. `abs(a - b) >= 5`, `sum == N`, `max - min == len - 1`, `popcount(a ^ b) == 1`. The builder lists the names you can use and shows live which digit pairs, digits or sample groups the formula allows.
+- Options for "digits can't repeat" and a clue **N** (with a value to use when the clue is left empty), plus colour, line style, cage border/fill, dot shape or cell shape, and the rule text solvers see.
+
+Two more shapes cover the rest of the usual variant toolbox:
+
+- **Outside clue:** a number N next to a row or column. The formula reads the row from the clue's side (e.g. sandwich `sumrange(pos(1), pos(len)) - 1 - len == N`, skyscraper `seen == N`, X-sum `sumrange(1, first) == N`). It can also read a diagonal from a clue with an arrow (little killer `sum == N`); click the clue again to rotate the arrow. The frame can be none, a circle or a square.
+- **Global rule:** applies to the whole grid, with nothing to draw. It looks at every orthogonal, diagonal, king's-move or knight's-move pair (anti-knight `a != b`, non-consecutive `abs(a - b) != 1`), at every cell with its row `r`, column `c` and `box`, or at every row and column. You make these with **+ Custom rule…** under **Global rules**, which opens the builder for global rules only, just as **+ New…** only makes drawn constraints. The library has one button for each: **New constraint…** and **New global rule…**. Rules appear under **Global rules**, each with a switch, **✎** (edit) and **✕** (delete).
+
+When a rule looks at all the digits together, it can also use `seen` (how many digits are bigger than all before them), `pos(v)` (where v is) and `sumrange(i, j)` (sum of the digits from position i to j). For rows, the builder shows sample rows and the clues they would give. Formula versions of sandwich, skyscraper, X-sum, little killer, anti-knight, anti-king and non-consecutive give the same results as the built-ins. A formula can only judge a complete row, so expect some of them, skyscraper especially, to be slower than the built-in versions on open grids.
+
+The definition is stored inside the puzzle, so it travels with share links, exports and autosave. No server is involved. Formulas are parsed by the app and never run as code, so opening someone else's puzzle is safe. The solver, true candidates and rule-break highlighting work for custom constraints like for built-in ones.
+
+Constraints you create are also saved to **your library** (in this browser). **Library…** adds them to other puzzles. It also holds two examples:
+
+- **Hamming line** (teal, dashed centre): `popcount(a ^ b) == 1`, so adjacent digits differ in exactly one binary place (1 = 0001 … 9 = 1001).
+- **XOR cage** (grey): no repeats and `xor == N` with N = 0 when there's no clue, i.e. each binary column has an even number of 1s.
+
+Older puzzles and links that use Hamming lines or XOR cages still open; the examples are added to them automatically.
+
+Select a custom tool to see **Edit…** and **Delete** in the tool panel. Editing changes the constraint everywhere it's drawn (its shape is locked once something uses it). Deleting also removes the objects drawn with it. Both can be undone. If the puzzle's copy differs from your library's, or isn't in your library (e.g. it came from someone's link), **Save to library** / **Update library** appears too.
+
+In **Library…**, **Export library** downloads your constraints as a `.json` file, and **Import file…** adds constraints from such a file, from a puzzle export, or from a single constraint. Re-importing updates entries instead of duplicating them. Entries with an unknown shape or a broken formula are skipped and listed.
+
+Both builders start with a collapsible section, **Describe it in words and let an AI write it**, where any AI chat writes the constraint for you. It covers only what that builder makes: drawn constraints from **+ New…**, global rules from **+ Custom rule…**.
+
+1. Describe the constraint (or click **Try an example**) and click **Copy prompt**. The prompt explains the JSON format, the scopes, the names and the formula language, with examples, all limited to that builder's side. It's generated from the app's own definitions, so it stays in sync.
+2. Paste it into the chat, then paste the reply back. Prose around the JSON and `` ```json `` fences are fine.
+3. **Fill in the form** puts the answer into the builder below. There you can check what it allows, fix anything, and add it to the puzzle. A reply containing several constraints goes into your library instead. An answer of the other kind (a line in the global-rule builder, say) is refused with a pointer to the right button.
+
+Inside the section, **What you can make, with examples** is a reference: the shapes, what their rules can look at, and the names and functions a formula can use. Then a worked example you can try with one click (a renban line, `max - min == len - 1` with no repeats, or non-consecutive, `abs(a - b) != 1`), then familiar constraints written as formulas: thermometer, German whispers, arrow, killer cage, kropki dots, X, odd cell, minimum cell, sandwich, skyscraper, X-sum, little killer and anti-knight. They give the same true candidates as the built-in versions.
+
+Nothing is sent from the site; the copy and paste are done by you.
 
 ## Solving and computer help
 
