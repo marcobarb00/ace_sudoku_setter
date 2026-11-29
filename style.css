@@ -135,6 +135,7 @@ dialog label.chk { flex-direction: row; }
 .cform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 10px; }
 .cform .span { grid-column: 1 / -1; }
 .cform p { margin: 0; font-size: 12.5px; line-height: 1.45; }
+.cintro { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; }
 .cform input.err { border-color: #c62828; }
 #cfNames, #cfCheck { font-size: 12.5px; line-height: 1.45; }
 #cfNames code, .fhelp code { font-family: ui-monospace, Consolas, monospace; background: #f1ede4; border-radius: 3px; padding: 0 3px; }

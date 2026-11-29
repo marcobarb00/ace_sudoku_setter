@@ -50,7 +50,7 @@ Objects of the same type can't be stacked: a line can't run along a segment of a
 
 ### Custom constraints
 
-Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own constraint without writing code:
+Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own drawn constraint without writing code (whole-grid rules have their own button, below):
 
 - **Shape:** line, cage, dot between two cells, or cell mark.
 - **What the rule looks at:** each pair of neighbouring cells on a line, every pair of cells, all the digits together, each cell on its own, or a marked cell and its orthogonal neighbours.
@@ -60,7 +60,7 @@ Under **Custom** in the tool palette, **+ New…** opens a builder where you mak
 Two more shapes cover the rest of the usual variant toolbox:
 
 - **Outside clue:** a number N next to a row or column. The formula reads the row from the clue's side (e.g. sandwich `sumrange(pos(1), pos(len)) - 1 - len == N`, skyscraper `seen == N`, X-sum `sumrange(1, first) == N`). It can also read a diagonal from a clue with an arrow (little killer `sum == N`); click the clue again to rotate the arrow. The frame can be none, a circle or a square.
-- **Whole-grid rule:** nothing to draw. It looks at every orthogonal, diagonal, king's-move or knight's-move pair (anti-knight `a != b`, non-consecutive `abs(a - b) != 1`), at every cell with its row `r`, column `c` and `box`, or at every row and column. Rules appear under **Global rules**, each with a switch, **✎** (edit) and **✕** (delete). **+ Custom rule…** there opens the builder.
+- **Whole-grid rule:** nothing to draw. It looks at every orthogonal, diagonal, king's-move or knight's-move pair (anti-knight `a != b`, non-consecutive `abs(a - b) != 1`), at every cell with its row `r`, column `c` and `box`, or at every row and column. You make these with **+ Custom rule…** under **Global rules**, which opens the builder set to this shape (the library's **New constraint…** offers every shape). Rules appear under **Global rules**, each with a switch, **✎** (edit) and **✕** (delete).
 
 When a rule looks at all the digits together, it can also use `seen` (how many digits are bigger than all before them), `pos(v)` (where v is) and `sumrange(i, j)` (sum of the digits from position i to j). For rows, the builder shows sample rows and the clues they would give. Formula versions of sandwich, skyscraper, X-sum, little killer, anti-knight, anti-king and non-consecutive give the same results as the built-ins. A formula can only judge a complete row, so expect some of them, skyscraper especially, to be slower than the built-in versions on open grids.
 

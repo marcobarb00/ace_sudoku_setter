@@ -981,7 +981,7 @@
       }
       if (custom) {
         const mk = (label, title, fn) => { const b = document.createElement('button'); b.className = 'tool ctool'; b.textContent = label; b.title = title; b.onclick = fn; grid.appendChild(b); };
-        mk('+ New…', 'Create your own constraint with a formula', () => openBuilder());
+        mk('+ New…', 'Create your own line, cage, dot, cell mark or outside clue with a formula (whole-grid rules are under Global rules)', () => openBuilder(null, false, 'drawn'));
         mk('Library…', 'Add a constraint from your library or the examples; import or export your library', openLibrary);
         mk('Ask an AI…', 'Describe a constraint in words and let an AI chat write it for you', openAI);
       }
@@ -1012,8 +1012,8 @@
       box.appendChild(row);
     }
     const add = document.createElement('button'); add.type = 'button'; add.className = 'mini addrule'; add.textContent = '+ Custom rule…';
-    add.title = 'Make your own rule for the whole grid with a formula';
-    add.onclick = () => openBuilder(blankDraft('global'));
+    add.title = 'Make your own rule for the whole grid with a formula (lines, cages and other drawn constraints are under Custom)';
+    add.onclick = () => openBuilder(blankDraft('global'), false, 'global');
     box.appendChild(add);
   }
   function buildNumpad() {
@@ -1116,14 +1116,18 @@
   const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const blankDraft = kind => Object.assign(SV.cleanCustom({ id: newId(), kind, style: { color: DEFAULT_COLORS[kind] } }), { label: '' });
   let draft = null, editing = null;   // editing: id of the puzzle's type being edited, null for a new one
+  let shapes = 'any';                 // which shapes the builder offers: 'drawn' (all but whole-grid), 'global' (whole-grid only) or 'any'
+  const SHAPES = { any: k => true, drawn: k => k !== 'global', global: k => k === 'global' };
   const usesOf = id => P.items.filter(it => it.type === id).length;
 
   // openBuilder() starts a blank constraint; openBuilder(def) starts a new one from def (e.g. an AI's answer);
   // openBuilder(def, true) edits the puzzle's existing type def.
-  function openBuilder(def, edit) {
+  // `which` limits the Shape choice (see `shapes`); by default a def keeps to its side: whole-grid rule or drawn constraint.
+  function openBuilder(def, edit, which) {
     $('dlgLib').close(); $('dlgAI').close();
     editing = edit ? def.id : null;
     draft = def ? JSON.parse(JSON.stringify(def)) : blankDraft('line');
+    shapes = which || (def ? (draft.kind === 'global' ? 'global' : 'drawn') : 'any');
     if (def && !edit) draft.id = newId();
     renderBuilder(); $('dlgCustom').showModal(); $('cfLabel').focus();
   }
@@ -1136,11 +1140,16 @@
       `<label>${STYLE_LABELS[key]}<select data-s="${key}">${opts(arr, d.style[key], OPTION_LABELS)}</select></label>`).join('') +
       (d.kind === 'cage' ? `<label>Clue prefix<input data-s="prefix" maxlength="3" value="${esc(d.style.prefix)}" placeholder="optional, e.g. ⊕"></label>` : '') +
       (d.kind === 'edge' && d.style.shape === 'letter' ? `<label>Letter<input data-s="letter" maxlength="2" value="${esc(d.style.letter)}"></label>` : '');
+    const kinds = Object.keys(SV.CUSTOM_SCOPES).filter(SHAPES[shapes]), isGlobal = d.kind === 'global';
+    const shapeField = kinds.length < 2 ? '' :
+      `<label>Shape<select data-f="kind"${used ? ` disabled title="${used} object${used > 1 ? 's use' : ' uses'} this constraint, so its shape can't change"` : ''}>${opts(kinds, d.kind, KIND_LABELS)}</select></label>`;
     $('customForm').innerHTML = `
-      <h3>${editing ? 'Edit custom constraint' : 'New custom constraint'}</h3>
+      <h3>${editing ? 'Edit' : 'New'} ${isGlobal ? 'whole-grid rule' : 'custom constraint'}</h3>
+      ${shapes === 'global' ? '<p class="muted cintro">A rule that applies across the whole grid, such as anti-knight or anti-consecutive. Once added, it appears under <b>Global rules</b>, where you can switch it on and off. To make a line, cage or other drawn constraint, use <b>+ New…</b> under <b>Custom</b>.</p>'
+        : shapes === 'drawn' ? '<p class="muted cintro">A constraint you draw on the grid. To make a rule for the whole grid, use <b>+ Custom rule…</b> under <b>Global rules</b>.</p>' : ''}
       <div class="cform">
-        <label>Name<input id="cfLabel" data-f="label" maxlength="40" value="${esc(d.label)}" placeholder="e.g. Fives line" autocomplete="off"></label>
-        <label>Shape<select data-f="kind"${used ? ` disabled title="${used} object${used > 1 ? 's use' : ' uses'} this constraint, so its shape can't change"` : ''}>${opts(Object.keys(SV.CUSTOM_SCOPES), d.kind, KIND_LABELS)}</select></label>
+        <label${shapeField ? '' : ' class="span"'}>Name<input id="cfLabel" data-f="label" maxlength="40" value="${esc(d.label)}" placeholder="${isGlobal ? 'e.g. Anti-consecutive' : 'e.g. Fives line'}" autocomplete="off"></label>
+        ${shapeField}
         <label class="span">The rule looks at<select data-f="scope">${opts(SV.CUSTOM_SCOPES[d.kind], d.scope, SV.SCOPE_LABELS)}</select></label>
         <label class="span">Formula: true when the digits are allowed<input id="cfFormula" data-f="formula" class="mono" maxlength="300" value="${esc(d.formula)}" placeholder="${PLACEHOLDER[d.scope]}" autocomplete="off" spellcheck="false"></label>
         <div class="span muted" id="cfNames"></div>
@@ -1149,7 +1158,7 @@
         <label class="chk"><input type="checkbox" data-f="valued"${d.valued ? ' checked' : ''}> Takes a clue <b>N</b></label>
         ${d.valued ? dfltField : '<span></span>'}` : ''}
         ${d.kind === 'outside' ? `<p class="span muted">Every outside clue has a number <b>N</b>; the digits are read starting from the clue.</p>${dfltField}<span></span>` : ''}
-        ${d.kind === 'global' ? `<p class="span muted">A whole-grid rule has nothing to draw. Once added, it appears under <b>Global rules</b>, where you can switch it on and off.</p>` : `
+        ${d.kind === 'global' ? (shapes === 'global' ? '' : `<p class="span muted">A whole-grid rule has nothing to draw. Once added, it appears under <b>Global rules</b>, where you can switch it on and off.</p>`) : `
         <h4 class="span">Look</h4>
         <label>Colour<input type="color" data-s="color" value="${d.style.color}"></label>
         ${styleRows}
