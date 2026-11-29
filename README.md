@@ -103,7 +103,10 @@ Steps are tried easiest first, starting again from the top after each one: naked
 ## Saving and sharing
 
 - **Share link** encodes the whole puzzle (deflate-compressed) in the URL hash. The link opens in solve mode.
-- **Export / Import** save and load `.json` files.
+- **Export** has three tabs:
+  - **File (.json)** saves the puzzle to load later with **Import**.
+  - **SudokuPad** makes a link that opens the puzzle on sudokupad.app, with its lines, cages, dots, clues, title and rules drawn as here. The puzzle is stored in the link. If the puzzle has a unique solution, the link includes it, so SudokuPad tells solvers when they've solved it.
+  - **Logic Masters** prepares an entry for the Logic Masters puzzle portal: a PNG of the puzzle (givens and clues only, 400–1000 px, within the portal's 1000 px limit) to upload, the puzzle text in the portal's HTML with an `<img:ID>` placeholder for the uploaded image and an optional SudokuPad link, and a solution code from one or two rows or columns of the solution, with English and German descriptions.
 - Your work autosaves in the browser's local storage.
 
 ## Project layout
@@ -113,6 +116,7 @@ Steps are tried easiest first, starting again from the top after each one: naked
 | `index.html` | page markup |
 | `style.css` | styles |
 | `app.js` | UI: drawing, tools, input, solve mode, sharing |
+| `export.js` | SudokuPad links and the Logic Masters puzzle text and solution code |
 | `constraints.js` | constraint definitions and the solver |
 | `worker.js` | runs the solver in a background thread |
 

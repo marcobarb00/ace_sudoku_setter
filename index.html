@@ -146,12 +146,52 @@
   </form>
 </dialog>
 
-<dialog id="dlgExport">
+<dialog id="dlgExport" class="wide">
   <form method="dialog">
     <h3>Export puzzle</h3>
-    <p class="muted">Save this JSON to a file to load it later with Import.</p>
-    <textarea id="exportText" rows="10" readonly></textarea>
-    <div class="row end"><button type="button" id="btnExpCopy">Copy</button><button type="button" id="btnExpDl" class="accent">Download .json</button><button value="close">Close</button></div>
+    <div class="seg exptabs" id="expTabs">
+      <button type="button" data-t="json" class="on">File (.json)</button>
+      <button type="button" data-t="spad">SudokuPad</button>
+      <button type="button" data-t="lmd">Logic Masters</button>
+    </div>
+    <div data-pane="json">
+      <p class="muted">Save this JSON to a file to load it later with Import.</p>
+      <textarea id="exportText" rows="10" readonly></textarea>
+      <div class="row end"><button type="button" id="btnExpCopy">Copy</button><button type="button" id="btnExpDl" class="accent">Download .json</button></div>
+    </div>
+    <div data-pane="spad" hidden>
+      <p class="muted">A link that opens the puzzle in SudokuPad, with its lines, cages, clues, title and rules. The whole puzzle is stored in the link, so it is long, and nothing is uploaded.</p>
+      <textarea id="spUrl" rows="5" readonly class="mono"></textarea>
+      <div id="spMsg" class="out cmsg"></div>
+      <div class="row end"><button type="button" id="spCopy">Copy link</button><button type="button" id="spOpen" class="accent">Open in SudokuPad</button></div>
+    </div>
+    <div data-pane="lmd" hidden>
+      <p class="muted">Everything for a new entry in the Logic Masters puzzle portal.</p>
+      <h4>1. Image</h4>
+      <div class="lmimg"><img id="lmImg" alt="The puzzle as an image"></div>
+      <div class="row center">
+        <label class="inl">Size <select id="lmSize"><option value="400">400 px</option><option value="500">500 px</option><option value="600" selected>600 px</option><option value="800">800 px</option><option value="1000">1000 px</option></select></label>
+        <span id="lmImgInfo" class="muted"></span>
+        <button type="button" id="lmPng" class="accent">Download PNG</button>
+      </div>
+      <h4>2. Upload it</h4>
+      <p class="muted">Upload the PNG on Logic Masters' <a href="https://logic-masters.de/Dateien/" target="_blank" rel="noopener">upload files</a> page (images up to 1000 px wide). It shows a six-character image ID: type it here and it goes into the puzzle text.</p>
+      <input id="lmImgId" placeholder="Image ID, e.g. a1b2c3" autocomplete="off" spellcheck="false" maxlength="12">
+      <h4>3. Puzzle text</h4>
+      <p class="muted">On <a href="https://logic-masters.de/Raetselportal/Eigene/einstellen.php" target="_blank" rel="noopener">Publish puzzle</a>, paste the title and this text (HTML: the rules, the image, a link to solve online).</p>
+      <div class="row"><input id="lmTitle" readonly placeholder="(no title)"><button type="button" data-copy="lmTitle">Copy</button></div>
+      <textarea id="lmHtml" rows="8" readonly class="mono"></textarea>
+      <div class="row center"><label class="chk"><input type="checkbox" id="lmLink" checked> Link to SudokuPad</label><span class="grow"></span><button type="button" data-copy="lmHtml">Copy text</button></div>
+      <h4>4. Solution code</h4>
+      <div id="lmMsg" class="out cmsg"></div>
+      <div class="row center"><label class="inl">Digits of <select id="lmCodeA"></select></label><label class="inl">and <select id="lmCodeB"></select></label></div>
+      <div class="row"><input id="lmCode" readonly class="mono" placeholder="Solution code"><button type="button" data-copy="lmCode">Copy</button></div>
+      <div class="lbl">Description (English)</div>
+      <div class="row"><input id="lmCodeEn" readonly><button type="button" data-copy="lmCodeEn">Copy</button></div>
+      <div class="lbl">Description (German)</div>
+      <div class="row"><input id="lmCodeDe" readonly><button type="button" data-copy="lmCodeDe">Copy</button></div>
+    </div>
+    <div class="row end"><button value="close">Close</button></div>
   </form>
 </dialog>
 
@@ -189,6 +229,7 @@
 
 
 <script src="constraints.js"></script>
+<script src="export.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
