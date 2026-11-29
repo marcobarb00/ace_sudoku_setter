@@ -58,8 +58,13 @@ Two binary constraints that aren't found elsewhere:
 - **Solve mode:** Digit / Corner / Centre / Colour entry (Z X C V, or Space to cycle; hold Shift for corner, Ctrl/Alt for centre), a timer and rule-break highlighting.
 - **True candidates (live):** recomputed in the background after every change. Shows every digit that appears in at least one solution and reports whether the puzzle has a unique solution, several, or none. On by default while setting, off while solving.
 - **Count solutions** and **Show solution**.
-- **Logic pass:** propagation only, no guessing. Shows how far the puzzle falls without bifurcation.
-- **Hint**, **Fill candidates** and **Check**.
+- **Fill candidates** writes every digit that no placed digit rules out (same row, column, box or no-repeat cage, or a global rule such as anti-knight) into the centre marks. It applies no constraint logic, so you, or the hints, do the solving.
+- **Auto-remove pencil marks** (on by default): placing a digit removes it from the marks of every cell it sees.
+- **Hint** works from your own centre marks (basic candidates where a cell has none) and finds the easiest next step, in three presses: where to look, then the step itself with removed candidates in red and placed digits in green, then **Apply step**. If your digits or marks already rule out the solution, it shows where instead.
+- **Solve path** (while setting) solves the puzzle step by step from the givens and lists every step with its reason. Click a step to see the grid just before it. The count of each technique gives a rough idea of difficulty, and the path shows where the puzzle needs a what-if.
+- **Check** compares your digits with the solution.
+
+Steps are tried easiest first, starting again from the top after each one: naked and hidden singles, each drawn object or global rule on its own ("checking every way to fill this line with the current candidates rules out…"), pointing and box/line reduction, naked and hidden pairs, triples and quads, and finally a short what-if ("if r6c6 were 8, these steps follow and the rules break"). The what-if only uses the simpler steps and the shortest chain found is reported.
 
 ## Saving and sharing
 
@@ -83,6 +88,6 @@ Every rule lives in `constraints.js` as one `def(...)` entry: a label, how it's 
 
 - `X.alldiff(cells)`: no repeats
 - `X.rel(a, b, (x, y) => …)`: a rule between two cells. Lines made of pairwise rules also get a stronger "within one box" check automatically.
-- `X.generic(cells, vals => …)`: any rule. `vals` has 0 for unknown cells; return `false` only when the known digits already break the rule.
+- `X.generic(cells, vals => …)`: any rule. `vals` has 0 for unknown cells; return `false` only when the known digits already break the rule. The more partial fillings it rejects, the bigger the groups the solver can check in full (it stops after a fixed number of calls).
 
-The solver derives propagation, true candidates and rule-break highlighting from that definition. A new line type is drawn automatically from its `color`; set its stroke width in `LINE_W` and add it to `TOOL_GROUPS` in `app.js` so it appears in the tool palette.
+The solver derives propagation, true candidates, hints, the solve path and rule-break highlighting from that definition. A new line type is drawn automatically from its `color`; set its stroke width in `LINE_W` and add it to `TOOL_GROUPS` in `app.js` so it appears in the tool palette.
