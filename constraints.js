@@ -531,7 +531,13 @@
   };
 
   // ---------- propagation ----------
-  const GAC_LIMIT = 200000;
+  const GAC_LIMIT = 200000;          // combinations that are always enumerated
+  const GAC_BUDGET = 40000;          // test() calls a bigger enumeration may spend
+  const OVER = { over: true };       // memo marker / exception: the enumeration ran out of budget
+  // Budgeted enumeration is worth it once per position (logic, hints, the root of a search),
+  // not at every search node, where the extra cost outweighs the pruning.
+  let deepGAC = false;
+  const deeply = fn => { const was = deepGAC; deepGAC = true; try { return fn(); } finally { deepGAC = was; } };
 
   function pruneAlldiff(con, cand) {
     const cells = con.cells, k = cells.length;
@@ -600,14 +606,22 @@
     const vals = con._v || (con._v = new Array(k).fill(0));
     let prod = 1, key = '';
     for (let i = 0; i < k; i++) { const m = cand[cells[i]], p = POP[m]; if (!p) return false; prod *= p; key += m + ','; }
-    if (prod === 1 || prod > GAC_LIMIT) {
+    const knownOnly = () => {
       for (let i = 0; i < k; i++) { const m = cand[cells[i]]; vals[i] = POP[m] === 1 ? DIG[m][0] : 0; }
       return test(vals);
-    }
+    };
+    // Up to GAC_LIMIT combinations are always enumerated. Bigger ones are tried with a budget;
+    // con.skip remembers a search-space size that ran out, so this constraint stops retrying.
+    if (prod === 1 || (prod > GAC_LIMIT && (!deepGAC || prod >= con.skip))) return knownOnly();
     // generalized arc consistency: find one supporting completion for every candidate (memoised)
     const memo = con._m || (con._m = new Map());
     let sup = memo.get(key);
+    if (sup === OVER) return knownOnly();
     if (sup === undefined) {
+      // The budget counts test() calls, so a big constraint whose test rejects partial fillings early
+      // (a 9-cell line inside a box) is still checked, and a loose one is given up on quickly.
+      let budget = prod > GAC_LIMIT ? GAC_BUDGET : Infinity;
+      const tst = () => { if (--budget < 0) throw OVER; return test(vals); };
       sup = new Array(k).fill(0);
       const order = con.natural ? cells.map((_, i) => i) : cells.map((_, i) => i).sort((x, y) => POP[cand[cells[x]]] - POP[cand[cells[y]]]);
       vals.fill(0);
@@ -618,22 +632,28 @@
         const dv = DIG[cand[cells[i]]];
         for (let q = 0; q < dv.length; q++) {
           vals[i] = dv[q];
-          if (test(vals) && rec(d + 1)) { vals[i] = 0; return true; }
+          if (tst() && rec(d + 1)) { vals[i] = 0; return true; }
         }
         vals[i] = 0;
         return false;
       };
-      for (let i = 0; i < k; i++) {
-        for (const v of DIG[cand[cells[i]]]) {
-          if (sup[i] & (1 << v)) continue;
-          vals[i] = v;
-          if (test(vals)) rec(0);
-          vals[i] = 0;
+      try {
+        for (let i = 0; i < k; i++) {
+          for (const v of DIG[cand[cells[i]]]) {
+            if (sup[i] & (1 << v)) continue;
+            vals[i] = v;
+            if (tst()) rec(0);
+            vals[i] = 0;
+          }
+          if (!sup[i]) { sup = null; break; }
         }
-        if (!sup[i]) { sup = null; break; }
+      } catch (e) {
+        if (e !== OVER) throw e;
+        con.skip = prod / 4; sup = OVER;
       }
       if (memo.size > 20000) memo.clear();
       memo.set(key, sup);
+      if (sup === OVER) return knownOnly();
     }
     if (!sup) return false;
     for (let i = 0; i < k; i++) {
@@ -721,7 +741,7 @@
     const cand = SV.initialCand(M, p, values);
     const deadline = Date.now() + (opts.timeLimit || 10000);
     const t0 = Date.now();
-    const ok = propagate(M, cand, null);
+    const ok = deeply(() => propagate(M, cand, null));
     if (op === 'logic') return { ok, cand: Array.from(cand) };
     if (!ok) return { count: 0, found: new Array(M.N).fill(0), solution: null, ms: Date.now() - t0 };
 
