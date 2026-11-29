@@ -981,9 +981,8 @@
       }
       if (custom) {
         const mk = (label, title, fn) => { const b = document.createElement('button'); b.className = 'tool ctool'; b.textContent = label; b.title = title; b.onclick = fn; grid.appendChild(b); };
-        mk('+ New…', 'Create your own line, cage, dot, cell mark or outside clue with a formula (whole-grid rules are under Global rules)', () => openBuilder(null, false, 'drawn'));
+        mk('+ New…', 'Create your own line, cage, dot, cell mark or outside clue with a formula, or let an AI write it (global rules are under Global rules)', () => openBuilder());
         mk('Library…', 'Add a constraint from your library or the examples; import or export your library', openLibrary);
-        mk('Ask an AI…', 'Describe a constraint in words and let an AI chat write it for you', openAI);
       }
       box.appendChild(g);
     }
@@ -999,7 +998,7 @@
       l.innerHTML = `<input type="checkbox" data-g="${key}"> ${label}`;
       toggle(l, key); box.appendChild(l);
     }
-    // the puzzle's custom whole-grid rules, each with edit and delete
+    // the puzzle's custom global rules, each with edit and delete
     for (const d of (P.custom || []).filter(x => x.kind === 'global')) {
       const row = document.createElement('div'); row.className = 'cglobal';
       const t = T[d.id], tip = t && t.error ? 'Formula error: ' + t.error : t ? t.rule : '';
@@ -1012,8 +1011,8 @@
       box.appendChild(row);
     }
     const add = document.createElement('button'); add.type = 'button'; add.className = 'mini addrule'; add.textContent = '+ Custom rule…';
-    add.title = 'Make your own rule for the whole grid with a formula (lines, cages and other drawn constraints are under Custom)';
-    add.onclick = () => openBuilder(blankDraft('global'), false, 'global');
+    add.title = 'Make your own global rule with a formula, or let an AI write it (lines, cages and other drawn constraints are under Custom)';
+    add.onclick = () => openBuilder(blankDraft('global'));
     box.appendChild(add);
   }
   function buildNumpad() {
@@ -1082,7 +1081,7 @@
   }
 
   // ---------- custom constraints: builder & library ----------
-  const KIND_LABELS = { line: 'Line', cage: 'Cage', edge: 'Dot between two cells', cell: 'Cell mark', outside: 'Outside clue', global: 'Whole-grid rule' };
+  const KIND_LABELS = { line: 'Line', cage: 'Cage', edge: 'Dot between two cells', cell: 'Cell mark', outside: 'Outside clue', global: 'Global rule' };
   const STYLE_LABELS = { width: 'Thickness', pattern: 'Pattern', ends: 'Ends', border: 'Border', fill: 'Fill', shape: 'Shape', frame: 'Frame' };
   const OPTION_LABELS = { medium: 'Medium', thin: 'Thin', thick: 'Thick', solid: 'Solid', dashed: 'Dashed centre', dotted: 'Dotted centre',
     none: 'None', bulb: 'Bulb at the start', circles: 'Circles at both ends', light: 'Light tint', strong: 'Strong tint',
@@ -1111,25 +1110,28 @@
     <code>a &lt; b</code> a minimum cell (marked cell and each neighbour)<br>
     <code>sumrange(pos(1), pos(len)) - 1 - len == N</code> a sandwich clue (outside clue, row read from the clue)<br>
     <code>seen == N</code> a skyscraper clue<br>
-    <code>a != b</code> anti-knight (whole-grid rule, knight's move pairs)</p></div>`;
+    <code>a != b</code> anti-knight (global rule, knight's move pairs)</p></div>`;
   const nameKind = scope => SV.SCOPE_NAMES[scope] || 'group';
   const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const blankDraft = kind => Object.assign(SV.cleanCustom({ id: newId(), kind, style: { color: DEFAULT_COLORS[kind] } }), { label: '' });
   let draft = null, editing = null;   // editing: id of the puzzle's type being edited, null for a new one
-  let shapes = 'any';                 // which shapes the builder offers: 'drawn' (all but whole-grid), 'global' (whole-grid only) or 'any'
-  const SHAPES = { any: k => true, drawn: k => k !== 'global', global: k => k === 'global' };
+  // The builder makes either drawn constraints (line, cage, …) or global rules, never switching between the two:
+  // they live in different places (the Custom tools, the Global rules list).
+  let shapes = 'drawn', note = '';
+  const SHAPES = { drawn: k => k !== 'global', global: k => k === 'global' };
+  const sideOf = kind => kind === 'global' ? 'global' : 'drawn';
+  const kindsFor = side => Object.keys(SV.CUSTOM_SCOPES).filter(SHAPES[side]);
   const usesOf = id => P.items.filter(it => it.type === id).length;
 
-  // openBuilder() starts a blank constraint; openBuilder(def) starts a new one from def (e.g. an AI's answer);
-  // openBuilder(def, true) edits the puzzle's existing type def.
-  // `which` limits the Shape choice (see `shapes`); by default a def keeps to its side: whole-grid rule or drawn constraint.
-  function openBuilder(def, edit, which) {
-    $('dlgLib').close(); $('dlgAI').close();
+  // openBuilder() starts a blank drawn constraint, openBuilder(blankDraft('global')) a blank global rule;
+  // openBuilder(def) starts a new one from def; openBuilder(def, true) edits the puzzle's existing type def.
+  function openBuilder(def, edit) {
+    $('dlgLib').close();
     editing = edit ? def.id : null;
     draft = def ? JSON.parse(JSON.stringify(def)) : blankDraft('line');
-    shapes = which || (def ? (draft.kind === 'global' ? 'global' : 'drawn') : 'any');
+    shapes = sideOf(draft.kind); note = '';
     if (def && !edit) draft.id = newId();
-    renderBuilder(); $('dlgCustom').showModal(); $('cfLabel').focus();
+    resetAI(); renderBuilder(); $('dlgCustom').showModal(); $('cfLabel').focus(); $('dlgCustom').scrollTop = 0;
   }
   function renderBuilder() {
     const d = draft, canClue = d.kind === 'line' || d.kind === 'cage';
@@ -1140,13 +1142,15 @@
       `<label>${STYLE_LABELS[key]}<select data-s="${key}">${opts(arr, d.style[key], OPTION_LABELS)}</select></label>`).join('') +
       (d.kind === 'cage' ? `<label>Clue prefix<input data-s="prefix" maxlength="3" value="${esc(d.style.prefix)}" placeholder="optional, e.g. ⊕"></label>` : '') +
       (d.kind === 'edge' && d.style.shape === 'letter' ? `<label>Letter<input data-s="letter" maxlength="2" value="${esc(d.style.letter)}"></label>` : '');
-    const kinds = Object.keys(SV.CUSTOM_SCOPES).filter(SHAPES[shapes]), isGlobal = d.kind === 'global';
+    const kinds = kindsFor(shapes), isGlobal = d.kind === 'global';
     const shapeField = kinds.length < 2 ? '' :
       `<label>Shape<select data-f="kind"${used ? ` disabled title="${used} object${used > 1 ? 's use' : ' uses'} this constraint, so its shape can't change"` : ''}>${opts(kinds, d.kind, KIND_LABELS)}</select></label>`;
+    $('cfHead').innerHTML = `
+      <h3>${editing ? 'Edit' : 'New'} ${isGlobal ? 'global rule' : 'custom constraint'}</h3>
+      ${isGlobal ? '<p class="muted cintro">A rule that applies across the whole grid, such as anti-knight or non-consecutive. Once added, it appears under <b>Global rules</b>, where you can switch it on and off. To make a line, cage or other drawn constraint, use <b>+ New…</b> under <b>Custom</b>.</p>'
+        : '<p class="muted cintro">A constraint you draw on the grid. To make a global rule, use <b>+ Custom rule…</b> under <b>Global rules</b>.</p>'}
+      ${note ? `<p class="cnote">${esc(note)}</p>` : ''}`;
     $('customForm').innerHTML = `
-      <h3>${editing ? 'Edit' : 'New'} ${isGlobal ? 'whole-grid rule' : 'custom constraint'}</h3>
-      ${shapes === 'global' ? '<p class="muted cintro">A rule that applies across the whole grid, such as anti-knight or anti-consecutive. Once added, it appears under <b>Global rules</b>, where you can switch it on and off. To make a line, cage or other drawn constraint, use <b>+ New…</b> under <b>Custom</b>.</p>'
-        : shapes === 'drawn' ? '<p class="muted cintro">A constraint you draw on the grid. To make a rule for the whole grid, use <b>+ Custom rule…</b> under <b>Global rules</b>.</p>' : ''}
       <div class="cform">
         <label${shapeField ? '' : ' class="span"'}>Name<input id="cfLabel" data-f="label" maxlength="40" value="${esc(d.label)}" placeholder="${isGlobal ? 'e.g. Anti-consecutive' : 'e.g. Fives line'}" autocomplete="off"></label>
         ${shapeField}
@@ -1158,7 +1162,7 @@
         <label class="chk"><input type="checkbox" data-f="valued"${d.valued ? ' checked' : ''}> Takes a clue <b>N</b></label>
         ${d.valued ? dfltField : '<span></span>'}` : ''}
         ${d.kind === 'outside' ? `<p class="span muted">Every outside clue has a number <b>N</b>; the digits are read starting from the clue.</p>${dfltField}<span></span>` : ''}
-        ${d.kind === 'global' ? (shapes === 'global' ? '' : `<p class="span muted">A whole-grid rule has nothing to draw. Once added, it appears under <b>Global rules</b>, where you can switch it on and off.</p>`) : `
+        ${isGlobal ? '' : `
         <h4 class="span">Look</h4>
         <label>Colour<input type="color" data-s="color" value="${d.style.color}"></label>
         ${styleRows}
@@ -1234,7 +1238,7 @@
     }
     return { ok: true, html: `<span class="ok">✓</span> For example, with 3 cells ${okg.length} of ${total} ${d.unique ? 'digit sets' : 'combinations'} are allowed${withN}` + (okg.length ? `: ${list(okg, 20)}` : '.') };
   }
-  // For rules that read a whole row/column (outside clues, whole-grid rules): try a few sample rows
+  // For rules that read a whole row/column (outside clues, global rules): try a few sample rows
   // and say which clues N they give, so a setter can check e.g. a sandwich formula at a glance.
   function sampleRows(c, scope) {
     const D = P.digits, len = P.size, rows = [];
@@ -1274,7 +1278,7 @@
     const def = P.custom.find(x => x.id === id), used = usesOf(id);
     if (!def) return;
     const what = used ? ` and the ${used} object${used > 1 ? 's' : ''} drawn with it` : '';
-    if (!(await ask(`Delete the ${def.kind === 'global' ? 'whole-grid rule' : 'custom constraint'} “${def.label}”${what} from this puzzle?${libLoad().some(x => x.id === id) ? ' Your library keeps its copy.' : ''} You can undo this.`))) return;
+    if (!(await ask(`Delete the ${def.kind === 'global' ? 'global rule' : 'custom constraint'} “${def.label}”${what} from this puzzle?${libLoad().some(x => x.id === id) ? ' Your library keeps its copy.' : ''} You can undo this.`))) return;
     commit();
     P.items = P.items.filter(it => it.type !== id);
     P.custom = P.custom.filter(x => x.id !== id);
@@ -1300,7 +1304,7 @@
       if (def.kind === 'global') P.global[def.id] = true;   // a rule you add is meant to apply
       puzzleChanged();
     }
-    if (def.kind === 'global') out(`Whole-grid rule “${esc(def.label)}” is ${fresh ? 'on' : 'already in the puzzle'}: see Global rules.`);
+    if (def.kind === 'global') out(`Global rule “${esc(def.label)}” is ${fresh ? 'on' : 'already in the puzzle'}: see Global rules.`);
     else selectTool(def.id);
   }
   function openLibrary() { $('libMsg').innerHTML = ''; renderLibrary(); $('dlgLib').showModal(); }
@@ -1325,7 +1329,7 @@
     $('libExport').disabled = !mine.length;
   }
   $('libNew').onclick = () => openBuilder();
-  $('libAI').onclick = () => { $('dlgLib').close(); openAI(); };
+  $('libNewRule').onclick = () => openBuilder(blankDraft('global'));
 
   // ---------- custom constraints: import / export ----------
   const LIB_FORMAT = 'ace-sudoku-constraints';
@@ -1393,19 +1397,32 @@
     importToLibrary(await file.text(), file.name);
   };
 
-  // ---------- custom constraints: create with an AI ----------
+  // ---------- custom constraints: create with an AI (a section of the builder) ----------
   // Nothing is sent anywhere: the setter copies a prompt into any AI chat and pastes the answer back.
+  // The prompt, examples and reference cover only the builder's side: drawn constraints or global rules.
   const KIND_DESC = { line: 'a line drawn through a path of cells, which has a start and an end', cage: 'a set of cells inside an outline',
     edge: 'a symbol on the border between two orthogonally neighbouring cells', cell: 'a mark inside one cell',
     outside: 'a number clue N written outside the grid, next to a row or column (or at a corner, with an arrow along a diagonal); the digits are read starting from the clue',
     global: 'a rule for the whole grid, with nothing drawn; the setter switches it on for the puzzle' };
-  const AI_EXAMPLES = [
-    'A line where digits alternate between odd and even, and neighbouring digits differ by at least 3.',
-    'A letter R on the border between two cells: one of the two digits is exactly three times the other.',
-    'A cage whose digits don\'t repeat and add up to a prime number.',
-    'A line with a clue N: the digits on it add up to N times the number of cells on the line.',
-    'A cell marked with a diamond contains a digit that is larger than all of its orthogonal neighbours.'
-  ];
+  const AI_EXAMPLES = {
+    drawn: [
+      'A line where digits alternate between odd and even, and neighbouring digits differ by at least 3.',
+      'A letter R on the border between two cells: one of the two digits is exactly three times the other.',
+      'A cage whose digits don\'t repeat and add up to a prime number.',
+      'A line with a clue N: the digits on it add up to N times the number of cells on the line.',
+      'A cell marked with a diamond contains a digit that is larger than all of its orthogonal neighbours.'
+    ],
+    global: [
+      'Cells a king\'s move apart can\'t contain digits that add up to 10.',
+      'Diagonally neighbouring cells can\'t contain consecutive digits.',
+      'No 1 may be placed on either of the grid\'s two main diagonals.',
+      'In every row and column, the first and last digits differ by at least 2.'
+    ]
+  };
+  const AI_PLACEHOLDER = {
+    drawn: 'e.g. A line where digits alternate between odd and even, and neighbouring digits differ by at least 3.',
+    global: 'e.g. Cells a king\'s move apart can\'t contain digits that add up to 10.'
+  };
   // Well-known constraints written as custom definitions: they show the setter (and the AI) how each
   // shape and scope is used. The first one is the worked example in the dialog.
   const AI_REFERENCE = [
@@ -1456,65 +1473,72 @@
       def: { label: 'Anti-knight', kind: 'global', scope: 'knight', formula: 'a != b',
         rule: 'Cells a knight\'s move apart cannot contain the same digit.' } },
     { desc: 'Orthogonally neighbouring cells can\'t hold consecutive digits.',
+      why: '<b>Shape</b> global rule, because it applies everywhere and nothing is drawn. <b>Looks at</b> every pair of orthogonally neighbouring cells, so the formula sees two digits <code>a</code> and <code>b</code>. <b>Formula</b> <code>abs(a - b) != 1</code>: the two digits must not differ by exactly 1.',
       def: { label: 'Non-consecutive', kind: 'global', scope: 'orthogonal', formula: 'abs(a - b) != 1',
         rule: 'Orthogonally adjacent cells cannot contain consecutive digits.' } }
   ].map(r => Object.assign(r, { def: SV.cleanCustom(Object.assign({ id: 'ref' }, r.def)) }));
   const stripId = d => { const { id, ...rest } = d; return rest; };
   const NAME_LIST = { pair: 'a, b', cell: 'd, i, len', gcell: 'd, r, c, box', group: 'sum, product, min, max, len, xor, first, last, distinct, odd, even, seen, ' + GROUP_FUNC_HELP };
   // The reference shown in the dialog: every shape, what its rule can look at, the names, and examples.
+  const refsFor = side => AI_REFERENCE.filter(r => SHAPES[side](r.def.kind));
   function renderAIRef() {
-    const rows = Object.entries(SV.CUSTOM_SCOPES).map(([k, scopes]) => `<tr><th>${esc(KIND_LABELS[k])}</th><td>` +
+    const refs = refsFor(shapes), ex = refs.find(r => r.why);
+    const rows = Object.entries(SV.CUSTOM_SCOPES).filter(([k]) => SHAPES[shapes](k)).map(([k, scopes]) => `<tr><th>${esc(KIND_LABELS[k])}</th><td>` +
       scopes.map(s => `${esc(SV.SCOPE_LABELS[s].replace(/ \(.*\)$/, ''))}: <code>${NAME_LIST[nameKind(s)]}</code>`).join('<br>') + '</td></tr>').join('');
-    const ex = AI_REFERENCE[0];
-    const more = AI_REFERENCE.slice(1).map(r => `<tr><td><span class="libicon">${customIcon(r.def)}</span></td><td><b>${esc(r.def.label)}</b><br><span class="muted">${esc(r.desc)}</span></td>` +
+    const more = refs.filter(r => r !== ex).map(r => `<tr><td><span class="libicon">${customIcon(r.def)}</span></td><td><b>${esc(r.def.label)}</b><br><span class="muted">${esc(r.desc)}</span></td>` +
       `<td>${esc(KIND_LABELS[r.def.kind])} · ${esc(SV.SCOPE_LABELS[r.def.scope].replace(/ \(.*\)$/, '').toLowerCase())}${r.def.unique ? ' · no repeats' : ''}${r.def.valued ? ' · clue N' : ''}<br><code>${esc(r.def.formula)}</code></td></tr>`).join('');
     $('aiRef').innerHTML = `
-      <p>A constraint is a <b>shape</b>, the cells its rule <b>looks at</b>, and a <b>formula</b> that's true when the digits are allowed. These are all the possibilities:</p>
+      <p>${shapes === 'global' ? 'A global rule is the cells it <b>looks at</b> and a <b>formula</b> that\'s true when the digits are allowed. It can look at:'
+        : 'A constraint is a <b>shape</b>, the cells its rule <b>looks at</b>, and a <b>formula</b> that\'s true when the digits are allowed. These are all the possibilities:'}</p>
       <table class="reftab"><tr><th>Shape</th><th>The rule looks at: names the formula can use</th></tr>${rows}</table>
-      <p>Lines and cages can also forbid repeats and take a clue <code>N</code>. Formulas use maths <code>+ - * / // % **</code>, comparisons <code>== != &lt; &lt;= &gt; &gt;=</code>,
+      <p>${shapes === 'global' ? '' : 'Lines and cages can also forbid repeats and take a clue <code>N</code>. '}Formulas use maths <code>+ - * / // % **</code>, comparisons <code>== != &lt; &lt;= &gt; &gt;=</code>,
       <code>and or not</code>, binary <code>^ &amp; |</code> and the functions <code>${esc(FUNC_HELP)}</code>.</p>
-      <h4>Example: a renban line</h4>
+      <h4>Example: ${esc(ex.def.label.toLowerCase())}</h4>
       <div class="refex"><span class="libicon">${customIcon(ex.def)}</span><div>
         <p><b>Description:</b> ${esc(ex.desc)}</p><p>${ex.why}</p>
         <pre class="mono">${esc(JSON.stringify(stripId(ex.def), null, 1))}</pre>
-        <button type="button" id="aiTryRef">Try this example</button> <span class="muted">fills both steps below, then click “Review in the builder…”</span></div></div>
-      <h4>Other familiar constraints as formulas</h4>
+        <button type="button" id="aiTryRef">Try this example</button> <span class="muted">fills both steps above, then click “Fill in the form”</span></div></div>
+      <h4>Other familiar ${shapes === 'global' ? 'global rules' : 'constraints'} as formulas</h4>
       <table class="reftab more">${more}</table>`;
     $('aiTryRef').onclick = () => {
-      $('aiDesc').value = 'Renban line: ' + ex.desc; refreshAIPrompt();
+      $('aiDesc').value = ex.def.label + ': ' + ex.desc; refreshAIPrompt();
       $('aiAnswer').value = '```json\n' + JSON.stringify(stripId(ex.def), null, 2) + '\n```';
       $('aiAnswer').scrollIntoView({ block: 'center' });
     };
   }
   function aiPrompt(desc) {
-    const kinds = Object.entries(SV.CUSTOM_SCOPES).map(([k, scopes]) => `- "${k}": ${KIND_DESC[k]}. Scopes:\n` +
+    const side = shapes, ok = SHAPES[side], isGlobal = side === 'global', allowed = kindsFor(side);
+    const kinds = Object.entries(SV.CUSTOM_SCOPES).filter(([k]) => ok(k)).map(([k, scopes]) => `- "${k}": ${KIND_DESC[k]}. Scopes:\n` +
       scopes.map(s => `    - "${s}": ${SV.SCOPE_LABELS[s]}`).join('\n')).join('\n');
     const byNames = {};
-    for (const [sc, nk] of Object.entries(SV.SCOPE_NAMES)) (byNames[nk] = byNames[nk] || []).push(sc);
+    const scopes = new Set(allowed.flatMap(k => SV.CUSTOM_SCOPES[k]));
+    for (const [sc, nk] of Object.entries(SV.SCOPE_NAMES)) if (scopes.has(sc)) (byNames[nk] = byNames[nk] || []).push(sc);
     const names = Object.entries(byNames).map(([nk, scs]) =>
       `- scope ${scs.join(', ')}: ` + Object.entries(SV.FORMULA_NAMES[nk]).map(([v, what]) => `${v} (${what})`).join(', ') +
       (nk === 'group' ? ', plus the functions count(v) = how many cells hold v, at(k) = the k-th digit (1 = first), pos(v) = position of digit v (1 = first, 0 if absent), sumrange(i, j) = sum of the digits from position i to position j' : '')).join('\n');
-    const styles = Object.entries(SV.CUSTOM_STYLE_OPTIONS).map(([k, o]) => `- ${k}: color "#rrggbb", ` +
+    const styles = Object.entries(SV.CUSTOM_STYLE_OPTIONS).filter(([k]) => ok(k) && k !== 'global').map(([k, o]) => `- ${k}: color "#rrggbb", ` +
       Object.entries(o).map(([key, vals]) => `${key} ${vals.map(v => `"${v}"`).join('|')}`).join(', ') +
       (k === 'cage' ? ', prefix (up to 3 characters shown before the clue, e.g. "⊕")' : k === 'edge' ? ', letter (up to 2 characters, used when shape is "letter")' : '')).join('\n');
-    const examples = AI_REFERENCE.map(r => `${r.def.label}: ${r.desc}\n${JSON.stringify(stripId(r.def))}`)
-      .concat(SV.CUSTOM_EXAMPLES.map(SV.cleanCustom).map(d => `${d.label}:\n${JSON.stringify(stripId(d))}`));
-    return `I'm setting a sudoku in Ace Sudoku Setter, a web app where a setter can define their own constraint as JSON with a small formula language. Turn the constraint I describe into that JSON.
+    const examples = refsFor(side).map(r => `${r.def.label}: ${r.desc}\n${JSON.stringify(stripId(r.def))}`)
+      .concat(SV.CUSTOM_EXAMPLES.map(SV.cleanCustom).filter(d => ok(d.kind)).map(d => `${d.label}:\n${JSON.stringify(stripId(d))}`));
+    const what = isGlobal ? 'global rule (a rule that applies to the whole grid, with nothing drawn)' : 'constraint';
+    return `I'm setting a sudoku in Ace Sudoku Setter, a web app where a setter can define their own constraint as JSON with a small formula language. Turn the ${what} I describe into that JSON.
 
-My constraint: ${desc.trim() || '[DESCRIBE YOUR CONSTRAINT HERE]'}
+My ${isGlobal ? 'global rule' : 'constraint'}: ${desc.trim() || `[DESCRIBE YOUR ${isGlobal ? 'GLOBAL RULE' : 'CONSTRAINT'} HERE]`}
 
-Reply with a single JSON object in a \`\`\`json code block and nothing else. If the constraint can't be written in this format (for example it links cells that no single shape covers, or needs information other than the digits), reply with {"error": "short reason"} instead.
+Reply with a single JSON object in a \`\`\`json code block and nothing else. If it can't be written in this format (for example it ${isGlobal ? 'needs cells that none of the scopes below cover' : 'links cells that no single shape covers'}, or needs information other than the digits), reply with {"error": "short reason"} instead.
 
 The object has these fields:
 - "label": short name, at most 40 characters.
-- "kind": "line", "cage", "edge", "cell", "outside" or "global" (see below).
+- "kind": ${isGlobal ? '"global"' : allowed.map(k => `"${k}"`).join(', ').replace(/, ([^,]*)$/, ' or $1') + ' (see below)'}.
 - "scope": which digits the formula looks at; it must be one of the scopes listed for the kind.
 - "formula": a condition, at most 300 characters, that is TRUE when the digits are allowed. It may be "" if "unique" is true and nothing else is needed.
-- "unique": true if digits can't repeat on the object (line and cage only).
+${isGlobal ? '' : `- "unique": true if digits can't repeat on the object (line and cage only).
 - "valued": true if each object carries a number clue N (line and cage; outside clues always have N). The formula can then use N.
 - "dflt": the value N takes when the setter leaves the clue empty, or null to not apply the formula to objects with no clue.
-- "rule": the rule as the solver will read it, one to three sentences, naming the colour or look.
-- "style": how it is drawn (see below; a "global" rule has nothing to draw).
+`}- "rule": the rule as the solver will read it, one to three sentences${isGlobal ? '' : ', naming the colour or look'}.
+${isGlobal ? '' : `- "style": how it is drawn (see below).
+`}
 
 Kinds and their scopes:
 ${kinds}
@@ -1532,18 +1556,25 @@ Formula language:
 - For pair scopes the formula is checked for every pair of cells the scope gives, in that order (for "adjacent", a is the cell nearer the start of the line). For "cell" and "every-cell" it is checked on each cell separately. For "group", "row", "diagonal" and "rows-columns" it is checked once all the cells are filled; for "row" and "diagonal" the digits are in order starting from the clue, and len is the number of cells read.
 - Prefer the simplest scope that works: "adjacent"/"pair"/"cell" rules help the solver far more than "group" rules.
 
-Style options, by kind:
+${isGlobal ? '' : `Style options, by kind:
 ${styles}
 
-Examples: well-known constraints written in this format (each is a description, then its JSON):
+`}Examples: well-known ${isGlobal ? 'global rules' : 'constraints'} written in this format (each is a description, then its JSON):
 
 ${examples.join('\n\n')}`;
   }
   let aiExample = 0;
-  function openAI() { $('aiMsg').innerHTML = ''; renderAIRef(); refreshAIPrompt(); $('dlgAI').showModal(); $('aiDesc').focus({ preventScroll: true }); $('dlgAI').scrollTop = 0; }
+  // A fresh, closed AI section for the side the builder opened on.
+  function resetAI() {
+    $('cfAI').open = false; $('cfAI').querySelectorAll('details').forEach(x => x.open = false);
+    $('aiDesc').value = ''; $('aiAnswer').value = ''; $('aiMsg').innerHTML = '';
+    $('aiDesc').placeholder = AI_PLACEHOLDER[shapes];
+    renderAIRef(); refreshAIPrompt();
+  }
   const refreshAIPrompt = () => { $('aiPrompt').value = aiPrompt($('aiDesc').value); };
   $('aiDesc').oninput = refreshAIPrompt;
-  $('aiExample').onclick = () => { $('aiDesc').value = AI_EXAMPLES[aiExample++ % AI_EXAMPLES.length]; refreshAIPrompt(); };
+  $('cfAI').ontoggle = () => { if ($('cfAI').open) $('aiDesc').focus({ preventScroll: true }); };
+  $('aiExample').onclick = () => { const l = AI_EXAMPLES[shapes]; $('aiDesc').value = l[aiExample++ % l.length]; refreshAIPrompt(); };
   $('aiCopy').onclick = async () => {
     refreshAIPrompt();
     const t = $('aiPrompt');
@@ -1555,8 +1586,21 @@ ${examples.join('\n\n')}`;
     try { res = parseConstraints($('aiAnswer').value); } catch (e) { $('aiMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; return; }
     const usable = res.filter(x => x.def);
     if (!usable.length) { $('aiMsg').innerHTML = `<span class="bad">${problemList(res)}</span>`; return; }
-    if (res.length === 1) { openBuilder(usable[0].def); return; }   // the builder shows any formula error and lets you fix it
-    $('dlgAI').close(); openLibrary(); importToLibrary($('aiAnswer').value, 'Pasted text');
+    if (res.length > 1) { $('dlgCustom').close(); openLibrary(); importToLibrary($('aiAnswer').value, 'Pasted text'); return; }
+    const def = usable[0].def;
+    if (!SHAPES[shapes](def.kind)) {
+      $('aiMsg').innerHTML = `<span class="bad">The answer is ${shapes === 'global' ? `a ${esc(KIND_LABELS[def.kind].toLowerCase())}, not a global rule: make it with <b>+ New…</b> under <b>Custom</b>`
+        : `a global rule: make it with <b>+ Custom rule…</b> under <b>Global rules</b>`}, or ask the AI again.</span>`;
+      return;
+    }
+    if (editing && usesOf(editing) && def.kind !== draft.kind) {
+      $('aiMsg').innerHTML = `<span class="bad">The answer is a ${esc(KIND_LABELS[def.kind].toLowerCase())}, but objects on the grid already use this ${esc(KIND_LABELS[draft.kind].toLowerCase())}, so its shape can't change.</span>`;
+      return;
+    }
+    // fill the form; the live check shows any formula error and lets you fix it
+    draft = Object.assign(JSON.parse(JSON.stringify(def)), { id: draft.id });
+    note = 'Filled in from the AI\'s answer. Check it, then click “' + (editing ? 'Save changes' : 'Add to puzzle') + '”.';
+    $('cfAI').open = false; renderBuilder(); $('dlgCustom').scrollTop = 0;
   };
 
   // ---------- header actions ----------

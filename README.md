@@ -50,7 +50,7 @@ Objects of the same type can't be stacked: a line can't run along a segment of a
 
 ### Custom constraints
 
-Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own drawn constraint without writing code (whole-grid rules have their own button, below):
+Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own drawn constraint without writing code (global rules have their own button, below):
 
 - **Shape:** line, cage, dot between two cells, or cell mark.
 - **What the rule looks at:** each pair of neighbouring cells on a line, every pair of cells, all the digits together, each cell on its own, or a marked cell and its orthogonal neighbours.
@@ -60,7 +60,7 @@ Under **Custom** in the tool palette, **+ New…** opens a builder where you mak
 Two more shapes cover the rest of the usual variant toolbox:
 
 - **Outside clue:** a number N next to a row or column. The formula reads the row from the clue's side (e.g. sandwich `sumrange(pos(1), pos(len)) - 1 - len == N`, skyscraper `seen == N`, X-sum `sumrange(1, first) == N`). It can also read a diagonal from a clue with an arrow (little killer `sum == N`); click the clue again to rotate the arrow. The frame can be none, a circle or a square.
-- **Whole-grid rule:** nothing to draw. It looks at every orthogonal, diagonal, king's-move or knight's-move pair (anti-knight `a != b`, non-consecutive `abs(a - b) != 1`), at every cell with its row `r`, column `c` and `box`, or at every row and column. You make these with **+ Custom rule…** under **Global rules**, which opens the builder set to this shape (the library's **New constraint…** offers every shape). Rules appear under **Global rules**, each with a switch, **✎** (edit) and **✕** (delete).
+- **Global rule:** applies to the whole grid, with nothing to draw. It looks at every orthogonal, diagonal, king's-move or knight's-move pair (anti-knight `a != b`, non-consecutive `abs(a - b) != 1`), at every cell with its row `r`, column `c` and `box`, or at every row and column. You make these with **+ Custom rule…** under **Global rules**, which opens the builder for global rules only, just as **+ New…** only makes drawn constraints. The library has one button for each: **New constraint…** and **New global rule…**. Rules appear under **Global rules**, each with a switch, **✎** (edit) and **✕** (delete).
 
 When a rule looks at all the digits together, it can also use `seen` (how many digits are bigger than all before them), `pos(v)` (where v is) and `sumrange(i, j)` (sum of the digits from position i to j). For rows, the builder shows sample rows and the clues they would give. Formula versions of sandwich, skyscraper, X-sum, little killer, anti-knight, anti-king and non-consecutive give the same results as the built-ins. A formula can only judge a complete row, so expect some of them, skyscraper especially, to be slower than the built-in versions on open grids.
 
@@ -77,11 +77,13 @@ Select a custom tool to see **Edit…** and **Delete** in the tool panel. Editin
 
 In **Library…**, **Export library** downloads your constraints as a `.json` file, and **Import file…** adds constraints from such a file, from a puzzle export, or from a single constraint. Re-importing updates entries instead of duplicating them. Entries with an unknown shape or a broken formula are skipped and listed.
 
-**Ask an AI…** lets you describe a constraint in words and have any AI chat write it. The dialog starts with a reference covering every shape, what its rule can look at and the names and functions a formula can use. Next comes a worked example (a renban line: `max - min == len - 1`, no repeats) that you can try with one click. Then come familiar constraints written as formulas: thermometer, German whispers, arrow, killer cage, kropki dots, X, odd cell and minimum cell. They give the same true candidates as the built-in versions. Then:
+Both builders start with a collapsible section, **Describe it in words and let an AI write it**, where any AI chat writes the constraint for you. It covers only what that builder makes: drawn constraints from **+ New…**, global rules from **+ Custom rule…**.
 
-1. Describe the constraint (or click **Try an example**) and click **Copy prompt**. The prompt explains the JSON format, the scopes, the names and the formula language, with examples. It's generated from the app's own definitions, so it stays in sync.
+1. Describe the constraint (or click **Try an example**) and click **Copy prompt**. The prompt explains the JSON format, the scopes, the names and the formula language, with examples, all limited to that builder's side. It's generated from the app's own definitions, so it stays in sync.
 2. Paste it into the chat, then paste the reply back. Prose around the JSON and `` ```json `` fences are fine.
-3. **Review in the builder…** opens the result in the builder. There you can check what it allows, fix anything, and add it to the puzzle. A reply containing several constraints goes into your library instead.
+3. **Fill in the form** puts the answer into the builder below. There you can check what it allows, fix anything, and add it to the puzzle. A reply containing several constraints goes into your library instead. An answer of the other kind (a line in the global-rule builder, say) is refused with a pointer to the right button.
+
+Inside the section, **What you can make, with examples** is a reference: the shapes, what their rules can look at, and the names and functions a formula can use. Then a worked example you can try with one click (a renban line, `max - min == len - 1` with no repeats, or non-consecutive, `abs(a - b) != 1`), then familiar constraints written as formulas: thermometer, German whispers, arrow, killer cage, kropki dots, X, odd cell, minimum cell, sandwich, skyscraper, X-sum, little killer and anti-knight. They give the same true candidates as the built-in versions.
 
 Nothing is sent from the site; the copy and paste are done by you.
 
