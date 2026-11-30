@@ -29,24 +29,59 @@ Pick a tool on the left, then:
 | Regions (jigsaw) | select cells, type 1–9 to assign a region, 0 to remove |
 | Lines | drag through cell centres (diagonals ok, drag back to undo a step). Click a line to select it, Del removes |
 | Cages | drag to cage cells, type the clue (multi-digit ok). Click to select; Backspace edits, Del removes |
+| Look-and-say cage | drag to cage cells, type the clue digit by digit (1522 = one 5 and two 2s) |
+| Clone | drag to mark the original; with it selected, click an empty cell to add a copy there (the clicked cell is the copy of the original's top-left cell). Right-click a copy to remove it |
 | Dots (kropki, X, V) | click the border between two cells to toggle |
 | Quadruple | click a grid intersection, type up to 4 digits |
 | Cell marks | click/drag to toggle |
 | Outside clues | click a cell outside the grid, type the clue. Little killer: click again to rotate the arrow |
+| Cosmetic symbol / text | click a cell to add one and select it; type the text. Change the look in the panel on the right |
+| Fog trigger | drag from the trigger cell over the cells it reveals |
 
 Right-click deletes the current tool's item under the pointer. Ctrl+Z / Ctrl+Y undo and redo.
 
-Objects of the same type can't be stacked: a line can't run along a segment of another line of its type (crossing and branching are fine), and cages of the same type can't share cells.
+Objects of the same type can't be stacked: a line can't run along a segment of another line of its type (crossing and branching are fine), and cages of the same type can't share cells. Cosmetics and fog objects are exempt.
 
 ### Supported constraints
 
-- **Lines:** thermometer, slow thermo, arrow, renban, nabner, German whispers, Dutch whispers, palindrome, zipper, between line, region sum line, entropic, modular, parity line
-- **Cages and regions:** killer cage, extra region, jigsaw regions
+- **Lines:** thermometer, slow thermo, arrow, double arrow, renban, nabner, German whispers, Dutch whispers, whispers (any difference), palindrome, zipper, between line, lockout line, region sum line, entropic, modular, parity line, sequence line
+- **Cages and regions:** killer cage, extra region, look-and-say cage, clone, jigsaw regions
 - **Dots and vertices:** white/black kropki, X/V, quadruple
-- **Cell marks:** odd, even, minimum, maximum
-- **Outside clues:** little killer, sandwich, skyscraper, X-sum
-- **Global rules:** diagonals, anti-king, anti-knight, non-consecutive, disjoint groups, negative kropki and negative X/V
+- **Cell marks:** odd, even, minimum, maximum, counting circle, row indexer, column indexer
+- **Outside clues:** little killer, sandwich, skyscraper, X-sum, numbered room
+- **Global rules:** diagonals, anti-king, anti-knight, non-consecutive, disjoint groups, negative kropki and negative X/V, global entropy
 - **Grids:** 4×4 to 9×9, plus **Squishdoku** (7×7 grid, digits 1–9, nine overlapping 3×3 boxes)
+
+The newer ones:
+
+- **Double arrow:** the digits on the line sum to the total of the two circled digits at its ends.
+- **Lockout line:** the digits in the diamonds at its ends differ by at least 4 (on 9×9), and no digit on the line is between them or equal to either.
+- **Sequence line:** the digits go up or down by the same amount each step, or stay the same (2-5-8, 7-6-5, 3-3-3).
+- **Look-and-say cage:** the clue, read aloud, lists everything in the cage: 1522 is one 5 and two 2s, and nothing else.
+- **Clone:** the original area and each of its copies hold the same digits in the same arrangement.
+- **Counting circle:** a digit in a circle says how many circles hold that digit. All the circles in the puzzle count together.
+- **Row / column indexer:** a digit d in a column indexer cell in column c means c is in column d of that row (rows likewise).
+- **Numbered room:** if the first digit from the clue's side is X, the X-th digit from that side is the clue.
+- **Global entropy:** every 2×2 square has a low, a middle and a high digit.
+
+### Settings
+
+Some constraints have settings that apply to all of their objects in the puzzle. Select the tool to see them under its help text. Settings of global rules appear below the rule list when the rule is on. The rules text shown to solvers follows the settings.
+
+- **Whispers:** the minimum difference (German and Dutch whispers keep 5 and 4).
+- **White / black kropki:** the difference and the ratio, and whether a dot of one colour exempts its pair from the other colour's negative rule (on by default, as before).
+- **Negative white / black dots:** which differences or ratios are forbidden between cells without a dot (by default the dot's own).
+- **Entropic line** and **global entropy:** the digit groups, e.g. `123/456/789`. An entropic line with four groups needs one digit from each in any four consecutive cells.
+- **Modular line:** the modulus (3 or 4, up to 5).
+- **Lockout line:** how far apart the end digits must be.
+
+### Cosmetics
+
+**Line**, **Cage**, **Symbol**, **Text** and **Background** are drawn but have no rule. Each object keeps its own look: colour, thickness, pattern and ends for lines (including an arrowhead), border and fill for cages (with a label), shape, fill and size for symbols, size for text. Select one to change its look; new objects take the look shown under the tool's help.
+
+### Fog of war
+
+With **Fog light** and **Fog trigger** objects in the puzzle, the grid starts under fog while solving. A correct digit clears its cell and, by default, its 3×3 neighbourhood (the tool's settings choose orthogonal neighbours, diagonal neighbours and knight's-move cells). Givens count as correct digits, fog lights start clear, and a trigger cell clears its own area instead of its neighbours. Givens and drawn clues under fog stay hidden; outside clues stay visible. Since "correct" means "matches the solution", fog needs a unique solution: the app works it out when you switch to solving. While setting, choosing a fog tool shades where the fog starts. The solver ignores fog.
 
 ### Custom constraints
 
@@ -105,7 +140,7 @@ Steps are tried easiest first, starting again from the top after each one: naked
 - **Share link** encodes the whole puzzle (deflate-compressed) in the URL hash. The link opens in solve mode.
 - **Export** has three tabs:
   - **File (.json)** saves the puzzle to load later with **Import**.
-  - **SudokuPad** makes a link that opens the puzzle on sudokupad.app, with its lines, cages, dots, clues, title and rules drawn as here. The puzzle is stored in the link. If the puzzle has a unique solution, the link includes it, so SudokuPad tells solvers when they've solved it. Because the whole puzzle is in the link, it is long. For a short link (sudokupad.app/abc123), open the puzzle in SudokuPad, choose Settings → Import/Export → Create Short URL, and paste the link into the export dialog. The short link is saved with the puzzle; if you edit the puzzle afterwards, it is flagged as out of date, since it would open the old version.
+  - **SudokuPad** makes a link that opens the puzzle on sudokupad.app, with its lines, cages, dots, clues, cosmetics, title and rules drawn as here, and its fog lights and triggers. SudokuPad always clears the 3×3 area around a correct digit, so a different fog setting is flagged. The puzzle is stored in the link. If the puzzle has a unique solution, the link includes it, so SudokuPad tells solvers when they've solved it. Because the whole puzzle is in the link, it is long. For a short link (sudokupad.app/abc123), open the puzzle in SudokuPad, choose Settings → Import/Export → Create Short URL, and paste the link into the export dialog. The short link is saved with the puzzle; if you edit the puzzle afterwards, it is flagged as out of date, since it would open the old version.
   - **Logic Masters** prepares an entry for the Logic Masters puzzle portal: a PNG of the puzzle (givens and clues only, 400–1000 px, within the portal's 1000 px limit) to upload, the puzzle text in the portal's HTML with an `<img:ID>` placeholder for the uploaded image and an optional SudokuPad link (the short link when there is an up-to-date one), and a solution code from one or two rows or columns of the solution, with English and German descriptions.
 - Your work autosaves in the browser's local storage.
 
@@ -127,5 +162,7 @@ Every rule lives in `constraints.js` as one `def(...)` entry: a label, how it's 
 - `X.alldiff(cells)`: no repeats
 - `X.rel(a, b, (x, y) => …)`: a rule between two cells. Lines made of pairwise rules also get a stronger "within one box" check automatically.
 - `X.generic(cells, vals => …)`: any rule. `vals` has 0 for unknown cells; return `false` only when the known digits already break the rule. The more partial fillings it rejects, the bigger the groups the solver can check in full (it stops after a fixed number of calls).
+
+A rule made by all the objects of a type together (counting circles) uses `buildAll(items, X, p)` instead. Settings go in `SV.PARAMS[id]` and are read with `SV.param(p, id, key)`; `rule` can then be a function of the puzzle.
 
 The solver derives propagation, true candidates, hints, the solve path and rule-break highlighting from that definition. A new line type is drawn automatically from its `color`; set its stroke width in `LINE_W` and add it to `TOOL_GROUPS` in `app.js` so it appears in the tool palette.

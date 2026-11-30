@@ -12,15 +12,18 @@
 
   const TOOL_GROUPS = [
     ['Basics', ['pick', 'given', 'region']],
-    ['Lines', ['thermo', 'slowthermo', 'arrow', 'renban', 'nabner', 'gwhisper', 'dwhisper', 'palindrome', 'zipper', 'between', 'regionsum', 'entropic', 'modular', 'parity']],
-    ['Cages', ['killer', 'extraregion']],
+    ['Lines', ['thermo', 'slowthermo', 'arrow', 'doublearrow', 'renban', 'nabner', 'gwhisper', 'dwhisper', 'whisper', 'palindrome', 'zipper', 'between',
+      'lockout', 'regionsum', 'entropic', 'modular', 'parity', 'sequence']],
+    ['Cages', ['killer', 'extraregion', 'lookandsay', 'clone']],
     ['Dots & corners', ['kropkiW', 'kropkiB', 'xvX', 'xvV', 'quad']],
-    ['Cell marks', ['odd', 'even', 'min', 'max']],
-    ['Outside clues', ['littlekiller', 'sandwich', 'skyscraper', 'xsum']]
+    ['Cell marks', ['odd', 'even', 'min', 'max', 'circle', 'rowindex', 'colindex']],
+    ['Outside clues', ['littlekiller', 'sandwich', 'skyscraper', 'xsum', 'numroom']],
+    ['Cosmetics', ['cosline', 'coscage', 'cossymbol', 'costext', 'cosbg']],
+    ['Fog of war', ['foglight', 'fogtrigger']]
   ];
   const BASIC = { pick: { label: 'Select object', kind: 'pick' }, given: { label: 'Given digits', kind: 'select' }, region: { label: 'Regions (jigsaw)', kind: 'select' } };
-  const LINE_W = { thermo: .3, slowthermo: .3, renban: .3, nabner: .3, gwhisper: .2, dwhisper: .2, palindrome: .2, zipper: .2,
-    entropic: .2, modular: .2, parity: .12, regionsum: .12, between: .08, arrow: .05 };
+  const LINE_W = { thermo: .3, slowthermo: .3, renban: .3, nabner: .3, gwhisper: .2, dwhisper: .2, whisper: .2, palindrome: .2, zipper: .2,
+    entropic: .2, modular: .2, parity: .12, regionsum: .12, sequence: .15, lockout: .12, between: .08, arrow: .05, doublearrow: .05 };
   const HELP = {
     pick: 'Click any object (line, cage, dot, quadruple, outside clue, cell mark) to select it. Click the same spot again to cycle through objects stacked there. Type to edit its clue, <kbd>Del</kbd> removes it. Right-click deletes the object under the pointer.',
     select: 'Click or drag to select cells, then type a digit to place a given. <kbd>Del</kbd> clears.',
@@ -32,6 +35,30 @@
     vertex: 'Click where four cells meet, then type the digits (up to four). <kbd>Backspace</kbd> removes the last one.',
     outside: 'Click a cell outside the grid, then type the clue.'
   };
+  // help for tools that work differently from the rest of their kind
+  const TOOL_HELP = {
+    lookandsay: 'Drag to cage cells, then type the clue, e.g. <kbd>1</kbd><kbd>5</kbd><kbd>2</kbd><kbd>2</kbd> for one 5 and two 2s. <kbd>Backspace</kbd> removes the last digit, <kbd>Del</kbd> the cage.',
+    clone: 'Drag to mark the original area. Then, with it selected, click an empty cell to put a copy there: the clicked cell becomes the copy of the original\'s top-left cell. Right-click a copy to remove it, the original to remove the whole clone.',
+    doublearrow: HELP.line + ' The circles go at both ends.',
+    lockout: HELP.line + ' The diamonds go at both ends.',
+    circle: 'Click or drag over cells to put a counting circle in them. All the circles in the puzzle count together.',
+    rowindex: 'Click or drag over cells to mark them as row indexers.',
+    colindex: 'Click or drag over cells to mark them as column indexers.',
+    numroom: 'Click a cell outside the grid, then type the clue.',
+    cosline: HELP.line.replace('Right-click a cell deletes this tool\'s lines there.', 'Lines may overlap. Right-click a cell deletes a line there.'),
+    coscage: 'Drag to outline cells. Click a cage to select it, then type a label (letters too). <kbd>Del</kbd> removes it.',
+    cossymbol: 'Click a cell to put a symbol in it. Click it again to select it and change its look. Right-click removes it.',
+    costext: 'Click a cell, then type the text (letters, digits, symbols; up to 12 characters). <kbd>Backspace</kbd> deletes the last character. Right-click removes it.',
+    cosbg: 'Click or drag over cells to shade them in the colour below. Shading a cell again in the same colour removes it.',
+    foglight: 'Click or drag over cells that start without fog. Givens also clear the fog around them, like correct digits.',
+    fogtrigger: 'Drag from a trigger cell over the cells it reveals: when the trigger gets its correct digit, those cells clear (instead of its neighbours). Triggers may overlap.'
+  };
+  // cosmetics and fog objects may overlap others of their type
+  const overlapOk = type => !!(T[type] && (T[type].cosmetic || T[type].fog));
+  const COS_LABELS = { width: 'Thickness', pattern: 'Pattern', ends: 'Ends', border: 'Border', fill: 'Fill', shape: 'Shape', size: 'Size' };
+  const COS_OPTIONS = { medium: 'Medium', thin: 'Thin', thick: 'Thick', small: 'Small', large: 'Large', solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted',
+    none: 'None', bulb: 'Bulb at the start', circles: 'Circles at both ends', arrow: 'Arrowhead at the end', light: 'Light tint', strong: 'Strong tint',
+    outline: 'Outline', circle: 'Circle', square: 'Square', diamond: 'Diamond', triangle: 'Triangle', star: 'Star', cross: 'Cross', dot: 'Small dot' };
 
   // ---------- state ----------
   let P = SV.newPuzzle(9);
@@ -40,7 +67,10 @@
     sol: null, showTC: true, tcPref: { set: true, solve: false }, showConf: true, tc: null, tcBusy: false,
     undo: { set: [], solve: [] }, redo: { set: [], solve: [] },
     hint: null, path: null, autoRemove: true, penColor: 1, wrong: new Set(), overlay: null, logic: null, drag: null,
-    timer: { acc: 0, since: 0, running: false }, solved: false, paused: false
+    timer: { acc: 0, since: 0, running: false }, solved: false, paused: false,
+    // the look new cosmetic objects get; fog: the solution fog is cleared against
+    cosStyle: Object.fromEntries(Object.keys(SV.COS_STYLE).map(t => [t, SV.cleanCosStyle(t, {})])),
+    fog: { key: null, sol: null, busy: false }
   };
   // modifier keys held right now: Shift shows corner entry, Ctrl/Cmd/Alt centre entry (as in the entry HUD)
   const held = { shift: false, ctrl: false };
@@ -73,6 +103,7 @@
     if (Array.isArray(p.regions) && p.regions.length === q.size * q.size) q.regions = p.regions.slice();
     if (Array.isArray(p.givens) && p.givens.length === q.size * q.size) q.givens = p.givens.map(v => +v || 0);
     q.global = Object.assign({}, p.global || {});
+    q.params = SV.cleanParams(p.params);
     // custom constraint definitions (validated), plus the built-in examples older puzzles relied on
     const custom = [], items = Array.isArray(p.items) ? p.items : [];
     for (const d of Array.isArray(p.custom) ? p.custom : []) { const c = SV.cleanCustom(d); if (c && !custom.some(x => x.id === c.id)) custom.push(c); }
@@ -89,7 +120,7 @@
   // Keeps only the fields each kind of item uses, as numbers: puzzles from links and files are untrusted.
   function cleanItem(it, NN) {
     if (!it || typeof it !== 'object' || !T[it.type] || T[it.type].kind === 'global') return null;
-    const k = T[it.type].kind, int = v => Number.isFinite(+v) ? Math.round(+v) : null;
+    const t = T[it.type], k = t.kind, int = v => Number.isFinite(+v) ? Math.round(+v) : null, N = Math.round(Math.sqrt(NN));
     const out = { type: it.type };
     if (k === 'vertex') { out.v = (it.v || []).slice(0, 2).map(int); out.values = (it.values || []).map(int).filter(v => v >= 1 && v <= 9).slice(0, 4); return out.v.length === 2 && !out.v.includes(null) ? out : null; }
     if (k === 'outside') {
@@ -101,8 +132,29 @@
       if (!out.cells.length) return null;
     }
     if ('value' in it) out.value = it.value == null || it.value === '' ? null : int(it.value);
+    if (t.digitClue) out.values = (Array.isArray(it.values) ? it.values : []).map(int).filter(v => v >= 1 && v <= 9).slice(0, t.digitClue);
+    if (it.type === 'clone') {
+      // copies: offsets [dr, dc] that keep the whole area inside the grid, each once
+      const seen = new Set();
+      out.copies = (Array.isArray(it.copies) ? it.copies : []).filter(o => Array.isArray(o) && o.length === 2).map(o => o.map(int))
+        .filter(([dr, dc]) => dr !== null && dc !== null && (dr || dc) && !seen.has(dr + ',' + dc) && seen.add(dr + ',' + dc))
+        .filter(o => SV.cloneCopies({ cells: out.cells, copies: [o] }, N)[0].every(c => c !== null)).slice(0, 12);
+    }
+    if (t.cosmetic) out.style = SV.cleanCosStyle(it.type, it.style);
+    if (it.type === 'costext' || it.type === 'coscage') out.text = String(it.text == null ? '' : it.text).slice(0, 12);
     return out;
   }
+  // a new object of a type, with the fields its kind needs
+  function newItem(type, o) {
+    const t = T[type], it = Object.assign({ type }, o);
+    if (t.digitClue) it.values = []; else if (t.valued) it.value = null;
+    if (t.cosmetic) it.style = Object.assign({}, st.cosStyle[type]);
+    if (type === 'costext' || type === 'coscage') it.text = '';
+    if (type === 'clone') it.copies = [];
+    return it;
+  }
+  // the cells an object covers on the grid (a clone's copies included)
+  const cellsAt = it => it.type === 'clone' ? SV.cellsOf(it, n()) : it.cells || [];
 
   // ---------- undo ----------
   const snapshot = () => JSON.stringify(st.mode === 'set' ? P : st.sol);
@@ -122,6 +174,7 @@
   let customSig = '';
   function puzzleChanged() {
     if (!Array.isArray(P.custom)) P.custom = [];
+    if (!P.params || typeof P.params !== 'object') P.params = {};
     SV.setCustom(P.custom);
     if (!tdef(st.tool)) st.tool = 'pick';
     const sig = JSON.stringify(P.custom);
@@ -170,7 +223,7 @@
       if (this.cb) { const cb = this.cb; this.cb = null; cb({ cancelled: true }); if (this.w) { this.w.terminate(); this.w = null; } }
     }
   }
-  const tcCh = new Channel(), jobCh = new Channel();
+  const tcCh = new Channel(), jobCh = new Channel(), fogCh = new Channel();
   let tcTimer = null;
   const solverValues = () => st.mode === 'solve' ? st.sol.values.slice() : null;
 
@@ -215,8 +268,21 @@
   function lineSvg(it) {
     const t = T[it.type];
     if (t.custom) return customLineSvg(it, t.def.style);
+    if (it.type === 'cosline') return customLineSvg(it, it.style || st.cosStyle.cosline);
     const col = t.color, w = (LINE_W[it.type] || .2) * S;
     const pts = it.cells.map(ctr);
+    if (it.type === 'doublearrow') {
+      // a thin line between two circles, starting and ending at their edges
+      const R = .38 * S, a = pts[0], b = pts[pts.length - 1];
+      let s = '';
+      if (pts.length > 1) {
+        const edge = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]); return [p[0] + (q[0] - p[0]) / L * R, p[1] + (q[1] - p[1]) / L * R]; };
+        const ps = [edge(a, pts[1])].concat(pts.slice(1, -1), [edge(b, pts[pts.length - 2])]);
+        s += `<path d="M${ps.map(p => f(p[0]) + ' ' + f(p[1])).join('L')}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      for (const p of pts.length > 1 ? [a, b] : [a]) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${R}" fill="#fff" fill-opacity=".6" stroke="${col}" stroke-width="3"/>`;
+      return s;
+    }
     if (it.type === 'arrow') {
       const [bx, by] = pts[0], R = .38 * S;
       let s = `<circle cx="${bx}" cy="${by}" r="${R}" fill="#fff" fill-opacity=".6" stroke="${col}" stroke-width="3"/>`;
@@ -239,11 +305,22 @@
     s += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity="${op}" stroke-width="${f(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
     if (it.type === 'slowthermo') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${.07 * S}" stroke-dasharray="0 ${.16 * S}" stroke-linecap="round"/>`;
     if (it.type === 'between') for (const p of [pts[0], pts[pts.length - 1]]) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${.38 * S}" fill="#fff" stroke="${col}" stroke-width="3"/>`;
+    if (it.type === 'lockout') for (const p of [pts[0], pts[pts.length - 1]]) s += diamondSvg(p[0], p[1], .4 * S, col);
     return s;
   }
+  const diamondSvg = (x, y, r, col) => `<path d="M${f(x)} ${f(y - r)}L${f(x + r)} ${f(y)}L${f(x)} ${f(y + r)}L${f(x - r)} ${f(y)}Z" fill="#fff" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
   function cageSvg(it) {
     if (T[it.type].custom) return customCageSvg(it, T[it.type].def.style);
+    if (it.type === 'coscage') { const cs = it.style || st.cosStyle.coscage; return customCageSvg(Object.assign({}, it, { value: it.text || null }), Object.assign({ prefix: '' }, cs)); }
+    if (it.type === 'clone') return cloneSvg(it);
+    if (it.type === 'fogtrigger') return fogTriggerSvg(it);
     let s = '';
+    if (it.type === 'lookandsay') {
+      const col = T.lookandsay.color;
+      s += `<path d="${cagePath(it.cells, .07 * S)}" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="1.5 3" stroke-linecap="round"/>`;
+      if ((it.values || []).length) s += clueLabel(Math.min(...it.cells), it.values.join(''), col);
+      return s;
+    }
     if (it.type === 'extraregion') { for (const c of it.cells) { const [x, y] = tl(c); s += `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#8fb4ff" fill-opacity=".3"/>`; } return s; }
     s += `<path d="${cagePath(it.cells, .07 * S)}" fill="none" stroke="#222" stroke-width="1.4" stroke-dasharray="5 3.5"/>`;
     if (it.value != null && it.value !== '') {
@@ -270,6 +347,7 @@
   function outsideSvg(it) {
     const [r, c] = it.o, [x, y] = outCtr(r, c), v = it.value == null ? '' : String(it.value);
     let s = '';
+    if (it.type === 'numroom') s += `<rect x="${x - .26 * S}" y="${y - .26 * S}" width="${.52 * S}" height="${.52 * S}" rx="4" fill="none" stroke="#222" stroke-width="1.5" stroke-dasharray="4 3"/>`;
     const cu = T[it.type].custom ? T[it.type].def.style : null, col = cu ? cu.color : '#222';
     if (cu && !isDiagClue(it.type)) {
       if (cu.frame === 'square') s += `<rect x="${x - .26 * S}" y="${y - .26 * S}" width="${.52 * S}" height="${.52 * S}" rx="4" fill="none" stroke="${col}" stroke-width="1.5"/>`;
@@ -292,6 +370,16 @@
   function cellMarkSvg(it) {
     const i = it.cells[0], [x, y] = tl(i), [cx, cy] = ctr(i);
     if (T[it.type].custom) return customCellSvg(x, y, T[it.type].def.style);
+    if (T[it.type].cosmetic) return cosCellSvg(it, x, y);
+    if (it.type === 'foglight') return fogLightSvg(x, y);
+    if (it.type === 'circle') return `<circle cx="${cx}" cy="${cy}" r="${.4 * S}" fill="none" stroke="#4a4a4a" stroke-width="2.2"/>`;
+    if (it.type === 'rowindex' || it.type === 'colindex') {
+      // a tint and a double-headed arrow along the line the digit indexes
+      const col = it.type === 'rowindex' ? '#5a8fd6' : '#d65a5a', v = it.type === 'rowindex', k = .36 * S, h = .07 * S;
+      const a = v ? `M${cx} ${f(cy - k)}V${f(cy + k)}M${f(cx - h)} ${f(cy - k + h)}L${cx} ${f(cy - k)}L${f(cx + h)} ${f(cy - k + h)}M${f(cx - h)} ${f(cy + k - h)}L${cx} ${f(cy + k)}L${f(cx + h)} ${f(cy + k - h)}`
+        : `M${f(cx - k)} ${cy}H${f(cx + k)}M${f(cx - k + h)} ${f(cy - h)}L${f(cx - k)} ${cy}L${f(cx - k + h)} ${f(cy + h)}M${f(cx + k - h)} ${f(cy - h)}L${f(cx + k)} ${cy}L${f(cx + k - h)} ${f(cy + h)}`;
+      return `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${col}" fill-opacity=".2"/><path d="${a}" fill="none" stroke="${col}" stroke-opacity=".55" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
     if (it.type === 'odd') return `<circle cx="${cx}" cy="${cy}" r="${.36 * S}" fill="#d2d2d2"/>`;
     if (it.type === 'even') return `<rect x="${x + .14 * S}" y="${y + .14 * S}" width="${.72 * S}" height="${.72 * S}" fill="#d2d2d2"/>`;
     const col = it.type === 'min' ? '#7fb0ff' : '#ff8a8a', k = .1 * S, o = it.type === 'min' ? 1 : -1;
@@ -303,10 +391,36 @@
   }
   // ---------- drawing custom constraints (from their stored style) ----------
   const CW = { thin: .1, medium: .22, thick: .3 };
-  function clueLabel(cell, text) {
+  function clueLabel(cell, text, col) {
     const [x, y] = tl(cell);
     return `<rect x="${x + 2}" y="${y + 2}" width="${8 + text.length * .13 * S}" height="${.27 * S}" fill="#fffdf8"/>` +
-      `<text x="${x + 5}" y="${y + .24 * S}" font-size="${.21 * S}" class="clue">${esc(text)}</text>`;
+      `<text x="${x + 5}" y="${y + .24 * S}" font-size="${.21 * S}" class="clue"${col ? ` style="fill:${col}"` : ''}>${esc(text)}</text>`;
+  }
+  // a clone: the original and each copy tinted, each part outlined
+  function cloneSvg(it) {
+    const col = T.clone.color, parts = [it.cells].concat(SV.cloneCopies(it, n()).map(cp => cp.filter(c => c !== null)));
+    let s = '';
+    parts.forEach((cells, k) => {
+      for (const c of cells) { const [x, y] = tl(c); s += `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${col}" fill-opacity="${k ? .22 : .32}"/>`; }
+      s += `<path d="${cagePath(cells, .05 * S)}" fill="none" stroke="${col}" stroke-width="2"${k ? ' stroke-dasharray="6 3"' : ''}/>`;
+    });
+    return s;
+  }
+  // fog objects are only drawn while setting
+  const FOG_COL = '#5b7fa6';
+  function fogTriggerSvg(it) {
+    const [x, y] = tl(it.cells[0]), area = it.cells.slice(1);
+    let s = area.length ? `<path d="${cagePath(area, .12 * S)}" fill="none" stroke="${FOG_COL}" stroke-width="1.6" stroke-dasharray="3 3"/>` : '';
+    // a key in the trigger cell's corner
+    const kx = x + S - .22 * S, ky = y + .2 * S, r = .07 * S;
+    s += `<g stroke="${FOG_COL}" stroke-width="2" fill="none" stroke-linecap="round"><circle cx="${f(kx)}" cy="${f(ky)}" r="${f(r)}"/>` +
+      `<path d="M${f(kx)} ${f(ky + r)}V${f(ky + .2 * S)}M${f(kx)} ${f(ky + .14 * S)}h${f(.05 * S)}"/></g>`;
+    return s;
+  }
+  function fogLightSvg(x, y) {   // in the bottom-left corner, clear of cage clues and trigger keys
+    const cx = x + .2 * S, cy = y + S - .28 * S, r = .08 * S;
+    return `<g stroke="${FOG_COL}" stroke-width="1.6" fill="#fff6c8" stroke-linecap="round"><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}"/>` +
+      `<path d="M${f(cx - .04 * S)} ${f(cy + r + 2)}h${f(.08 * S)}" fill="none"/></g>`;
   }
   function customLineSvg(it, st) {
     const col = st.color, w = CW[st.width] * S, pts = it.cells.map(ctr);
@@ -317,6 +431,10 @@
     if (st.pattern === 'dashed') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${f(Math.min(.045 * S, w * .3))}" stroke-dasharray="${.1 * S} ${.075 * S}" stroke-linejoin="round"/>`;
     if (st.pattern === 'dotted') s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${f(Math.min(.07 * S, w * .45))}" stroke-dasharray="0 ${.16 * S}" stroke-linecap="round"/>`;
     if (st.ends === 'circles') for (const p of [pts[0], pts[pts.length - 1]]) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${.38 * S}" fill="#fff" stroke="${col}" stroke-width="3"/>`;
+    if (st.ends === 'arrow' && pts.length > 1) {
+      const [ex, ey] = pts[pts.length - 1], [px, py] = pts[pts.length - 2], a = Math.atan2(ey - py, ex - px), h = Math.max(.24 * S, w * 1.6);
+      s += `<path d="M${f(ex - h * Math.cos(a - .55))} ${f(ey - h * Math.sin(a - .55))}L${f(ex)} ${f(ey)}L${f(ex - h * Math.cos(a + .55))} ${f(ey - h * Math.sin(a + .55))}" fill="none" stroke="${col}" stroke-width="${f(Math.max(3, w * .6))}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
     if (it.value != null && it.value !== '') s += clueLabel(Math.min(...it.cells), String(it.value));
     return s;
   }
@@ -341,6 +459,31 @@
     if (st.shape === 'diamond') return `<path d="M${cx} ${y + .1 * S}L${x + .9 * S} ${cy}L${cx} ${y + .9 * S}L${x + .1 * S} ${cy}Z" fill="${col}" fill-opacity=".45"/>`;
     return `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${col}" fill-opacity=".28"/>`;
   }
+  // cosmetic symbols, text and shading, in their own style
+  const SYM_R = { small: .2, medium: .3, large: .4 }, TEXT_FS = { small: .24, medium: .36, large: .52 };
+  function cosCellSvg(it, x, y) {
+    const cs = it.style || st.cosStyle[it.type], col = cs.color, cx = x + S / 2, cy = y + S / 2;
+    if (it.type === 'cosbg') return `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="${col}" fill-opacity=".55"/>`;
+    if (it.type === 'costext') {
+      const t = it.text || '', fs = TEXT_FS[cs.size] * S * (t.length > 3 ? 3 / t.length : 1);
+      return t ? `<text x="${cx}" y="${f(cy + fs * .36)}" font-size="${f(fs)}" text-anchor="middle" class="clue halo" style="fill:${col}">${esc(t)}</text>` : '';
+    }
+    const r = SYM_R[cs.size] * S, solid = cs.fill === 'solid';
+    const paint = solid ? `fill="${col}" fill-opacity=".75"` : `fill="none" stroke="${col}" stroke-width="2.5"`;
+    switch (cs.shape) {
+      case 'circle': return `<circle cx="${cx}" cy="${cy}" r="${f(r)}" ${paint}/>`;
+      case 'dot': return `<circle cx="${cx}" cy="${cy}" r="${f(r * .35)}" ${paint}/>`;
+      case 'square': return `<rect x="${f(cx - r * .88)}" y="${f(cy - r * .88)}" width="${f(r * 1.76)}" height="${f(r * 1.76)}" ${paint}/>`;
+      case 'diamond': return `<path d="M${cx} ${f(cy - r)}L${f(cx + r)} ${cy}L${cx} ${f(cy + r)}L${f(cx - r)} ${cy}Z" ${paint}/>`;
+      case 'triangle': return `<path d="M${cx} ${f(cy - r)}L${f(cx + r * .9)} ${f(cy + r * .65)}L${f(cx - r * .9)} ${f(cy + r * .65)}Z" ${paint} stroke-linejoin="round"/>`;
+      case 'star': {
+        let d = '';
+        for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r * .45 : r; d += (k ? 'L' : 'M') + f(cx + q * Math.cos(a)) + ' ' + f(cy + q * Math.sin(a)); }
+        return `<path d="${d}Z" ${paint} stroke-linejoin="round"/>`;
+      }
+      default: return `<path d="M${f(cx - r * .7)} ${f(cy - r * .7)}L${f(cx + r * .7)} ${f(cy + r * .7)}M${f(cx + r * .7)} ${f(cy - r * .7)}L${f(cx - r * .7)} ${f(cy + r * .7)}" stroke="${col}" stroke-width="${solid ? 5 : 3}" stroke-linecap="round"/>`;
+    }
+  }
   function itemSvg(it) {
     const k = T[it.type].kind;
     return k === 'line' ? lineSvg(it) : k === 'cage' ? cageSvg(it) : k === 'edge' ? edgeSvg(it) : k === 'vertex' ? vertexSvg(it) : k === 'outside' ? outsideSvg(it) : cellMarkSvg(it);
@@ -348,7 +491,7 @@
   function highlightSvg(it) {
     const k = T[it.type].kind, O = '#ff7a00';
     if (k === 'line') { const pts = it.cells.map(ctr); return `<path d="M${pts.map(p => p.join(' ')).join('L')}" fill="none" stroke="${O}" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round"/>`; }
-    if (k === 'cage' || k === 'cell') return `<path d="${cagePath(it.cells, .03 * S)}" fill="none" stroke="${O}" stroke-width="3"/>`;
+    if (k === 'cage' || k === 'cell') return `<path d="${cagePath(cellsAt(it), .03 * S)}" fill="none" stroke="${O}" stroke-width="3"/>`;
     if (k === 'edge') { const [a, b] = it.cells.map(ctr); return `<circle cx="${(a[0] + b[0]) / 2}" cy="${(a[1] + b[1]) / 2}" r="${.22 * S}" fill="none" stroke="${O}" stroke-width="3"/>`; }
     if (k === 'vertex') return `<circle cx="${MG + it.v[1] * S}" cy="${MG + it.v[0] * S}" r="${.3 * S}" fill="none" stroke="${O}" stroke-width="3"/>`;
     const [x, y] = outCtr(it.o[0], it.o[1]);
@@ -386,9 +529,12 @@
     return s;
   }
   // shading and cell marks, the grid, region borders, diagonals, then lines, cages, dots and outside clues
-  function puzzleSvg() {
-    const N = n(), NN = NC(), G = N * S, o = [], items = P.items;
-    for (const it of items) if (it.type === 'extraregion' || T[it.type].kind === 'cell') o.push(itemSvg(it));
+  // (fog objects only while setting: the solver sees the fog itself, and an image shows the puzzle)
+  function puzzleSvg(image) {
+    const N = n(), NN = NC(), G = N * S, o = [];
+    const items = P.items.filter(it => !T[it.type].fog || (!image && st.mode === 'set'));
+    const top = it => it.type === 'costext' || it.type === 'cossymbol' || it.type === 'foglight';
+    for (const it of items) if (it.type === 'extraregion' || (T[it.type].kind === 'cell' && !top(it))) o.push(itemSvg(it));
     // thin grid
     let d = '';
     for (let k = 1; k < N; k++) d += `M${MG + k * S} ${MG}V${MG + G}M${MG} ${MG + k * S}H${MG + G}`;
@@ -414,6 +560,7 @@
     for (const it of items) if (T[it.type].kind === 'line') o.push(itemSvg(it));
     for (const it of items) if (T[it.type].kind === 'cage' && it.type !== 'extraregion') o.push(itemSvg(it));
     for (const it of items) { const k = T[it.type].kind; if (k === 'edge' || k === 'vertex' || k === 'outside') o.push(itemSvg(it)); }
+    for (const it of items) if (top(it)) o.push(itemSvg(it));
     return o.join('');
   }
 
@@ -429,7 +576,7 @@
     const css = 'text{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}.gv,.clue{font-weight:600;fill:#1a1a1a}' +
       '.halo{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}';
     return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" width="${w}" height="${h}"><style>${css}</style>` +
-      `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#fff"/>${squishSvg()}${puzzleSvg()}${givens}</svg>` };
+      `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#fff"/>${squishSvg()}${puzzleSvg(true)}${givens}</svg>` };
   }
   // ... rasterised to a PNG whose longer side is `size` pixels
   async function puzzlePng(size) {
@@ -443,6 +590,51 @@
       g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
       return await new Promise(res => cv.toBlob(res, 'image/png'));
     } finally { URL.revokeObjectURL(url); }
+  }
+
+  // ---------- fog of war ----------
+  // Fog covers the grid while solving. A correct digit (givens count) clears its cell and the cells set in the
+  // fog settings around it; a trigger cell clears its own area instead. Fog lights start clear.
+  const fogOn = () => P.items.some(it => T[it.type] && T[it.type].fog);
+  function litCells(withPlayer) {
+    const N = n(), lit = new Uint8Array(NC()), sol = st.fog.sol, reveal = new Map();
+    for (const it of P.items) {
+      if (it.type === 'foglight') lit[it.cells[0]] = 1;
+      if (it.type === 'fogtrigger') reveal.set(it.cells[0], (reveal.get(it.cells[0]) || []).concat(it.cells));
+    }
+    const moves = [[0, 0]];
+    if (SV.param(P, 'fog', 'orth')) moves.push([0, 1], [1, 0], [0, -1], [-1, 0]);
+    if (SV.param(P, 'fog', 'diag')) moves.push([1, 1], [1, -1], [-1, 1], [-1, -1]);
+    if (SV.param(P, 'fog', 'knight')) moves.push([1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]);
+    for (let i = 0; i < NC(); i++) {
+      const g = P.givens[i], v = g || (withPlayer ? st.sol.values[i] : 0);
+      if (!v || (!g && !(sol && sol[i] === v))) continue;
+      if (reveal.has(i)) { for (const c of reveal.get(i)) lit[c] = 1; continue; }
+      const [r, c] = rc(i);
+      for (const [dr, dc] of moves) { const r2 = r + dr, c2 = c + dc; if (r2 >= 0 && c2 >= 0 && r2 < N && c2 < N) lit[r2 * N + c2] = 1; }
+    }
+    return lit;
+  }
+  // Whether an entered digit is correct needs the solution, worked out once per puzzle.
+  function needFogSolution() {
+    const key = JSON.stringify([P.size, P.givens, P.regions, P.items, P.global, P.params, P.custom]);
+    if (st.fog.key === key) return;
+    st.fog = { key, sol: null, busy: true, failed: false };
+    fogCh.run('solve', { timeLimit: 20000 }, null).then(r => {
+      if (r.cancelled || st.fog.key !== key) return;
+      const ok = !r.error && r.count === 1 && !r.timedOut;
+      st.fog = { key, sol: ok ? r.solution : null, busy: false, failed: !ok };
+      render();
+    });
+  }
+  function fogSvg(lit, preview) {
+    let s = '';
+    for (let i = 0; i < NC(); i++) if (!lit[i]) {
+      const [x, y] = tl(i);
+      s += preview ? `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#8f9aa8" fill-opacity=".28"/>`
+        : `<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#c5ccd5" stroke="#aab2bd" stroke-width="1"/>`;
+    }
+    return s;
   }
 
   // ---------- render ----------
@@ -473,6 +665,10 @@
     // selection
     for (const i of st.sel) { const [x, y] = tl(i); o.push(`<rect x="${x}" y="${y}" width="${S}" height="${S}" fill="#ffc83d" fill-opacity=".45"/>`); }
     o.push(puzzleSvg());
+    // fog: over the puzzle while solving; a light preview of where it starts while setting with a fog tool
+    const fogLit = solving && fogOn() ? (needFogSolution(), litCells(true)) : null;
+    if (fogLit) o.push(fogSvg(fogLit, false));
+    else if (!solving && fogOn() && T[st.tool] && T[st.tool].fog) o.push(fogSvg(litCells(false), true));
     // drag previews
     if (st.drag && st.drag.type === 'line' && st.drag.path.length > 1) o.push(`<g opacity=".7">${lineSvg({ type: st.tool, cells: st.drag.path })}</g>`);
     if (st.drag && st.drag.type === 'cage') o.push(`<path d="${cagePath(st.drag.cells.filter(i => !st.drag.taken.has(i)), .07 * S)}" fill="none" stroke="#ff7a00" stroke-width="2" stroke-dasharray="5 3"/>`);
@@ -486,6 +682,7 @@
     for (let i = 0; i < NN; i++) {
       const [x, y] = tl(i), [cx, cy] = ctr(i), v = vals[i];
       if (v) {
+        if (fogLit && !fogLit[i] && P.givens[i]) continue;   // a given under fog stays hidden
         const cls = (P.givens[i] ? 'gv' : 'uv') + (bad.has(i) ? ' bad' : '');
         o.push(`<text x="${cx}" y="${cy + .21 * S}" font-size="${.58 * S}" text-anchor="middle" class="${cls}">${v}</text>`);
         continue;
@@ -558,6 +755,10 @@
         if (t.ms != null && !t.timedOut) parts.push(`<span>${t.ms} ms</span>`);
       }
     }
+    if (st.mode === 'solve' && fogOn()) {
+      if (st.fog.busy) parts.push('Fog: checking the solution…');
+      else if (st.fog.failed) parts.push('<b class="warn">Fog needs a unique solution</b>: only givens and fog lights clear it');
+    }
     if (bad && bad.size) parts.push(`<b class="bad">${bad.size} cell${bad.size > 1 ? 's' : ''} break a rule</b>`);
     if (st.logic) parts.push('<span>Showing solve-path candidates (purple)</span>');
     if (st.overlay) parts.push('<span>Showing a solution (grey)</span>');
@@ -571,18 +772,18 @@
     const gx = (q.x - MG) / S, gy = (q.y - MG) / S, r = Math.floor(gy), c = Math.floor(gx), N = n();
     return { gx, gy, r, c, fx: gx - c, fy: gy - r, inside: r >= 0 && c >= 0 && r < N && c < N, i: r * N + c };
   }
-  const itemsOfAt = (type, i) => P.items.filter(it => it.type === type && (it.cells || []).includes(i));
+  const itemsOfAt = (type, i) => P.items.filter(it => it.type === type && cellsAt(it).includes(i));
 
   // same-type items may not overlap: lines can't share a segment, cages can't share a cell
   const segKey = (a, b) => a < b ? a + ',' + b : b + ',' + a;
   function takenSegments(type) {
     const s = new Set();
-    for (const it of P.items) if (it.type === type) for (let k = 1; k < it.cells.length; k++) s.add(segKey(it.cells[k - 1], it.cells[k]));
+    if (!overlapOk(type)) for (const it of P.items) if (it.type === type) for (let k = 1; k < it.cells.length; k++) s.add(segKey(it.cells[k - 1], it.cells[k]));
     return s;
   }
   function takenCells(type) {
     const s = new Set();
-    for (const it of P.items) if (it.type === type) for (const c of it.cells) s.add(c);
+    if (!overlapOk(type)) for (const it of P.items) if (it.type === type) for (const c of cellsAt(it)) s.add(c);
     return s;
   }
 
@@ -609,7 +810,8 @@
       } else if (k === 'outside') { if (it.o[0] === p.r && it.o[1] === p.c) small.push(it); }
       else if (!p.inside) continue;
       else if (k === 'line') { if (distToPath(p, it.cells) < .32) lines.push(it); }
-      else if (k === 'cage' && it.type !== 'extraregion') { if (it.cells.includes(p.i)) cages.push(it); }
+      else if (T[it.type].fog && st.mode !== 'set') continue;
+      else if (k === 'cage' && it.type !== 'extraregion') { if (cellsAt(it).includes(p.i)) cages.push(it); }
       else if (it.cells.includes(p.i)) marks.push(it);
     }
     return small.concat(lines, cages, marks);
@@ -633,7 +835,11 @@
       case 'pick': pickAt(p); break;
       case 'line': if (p.inside) st.drag = { type: 'line', path: [p.i], taken: takenSegments(st.tool) }; break;
       case 'cage': if (p.inside) st.drag = { type: 'cage', cells: [p.i], moved: false, taken: takenCells(st.tool) }; break;
-      case 'cell': if (p.inside) { commit(); st.drag = { type: 'paint', add: !itemsOfAt(st.tool, p.i).length }; paintCell(p.i, st.drag.add); } break;
+      case 'cell':
+        if (!p.inside) break;
+        if (st.tool === 'costext' || st.tool === 'cossymbol') { clickCosCell(p.i); break; }
+        commit(); st.drag = { type: 'paint', add: !itemsOfAt(st.tool, p.i).some(it => st.tool !== 'cosbg' || it.style.color === st.cosStyle.cosbg.color) };
+        paintCell(p.i, st.drag.add); break;
       case 'edge': clickEdge(p, false); break;
       case 'vertex': clickVertex(p, false); break;
       case 'outside': clickOutside(p, false); break;
@@ -677,7 +883,7 @@
     st.drag = null;
     if (dr.type === 'pen') { if (dr.changed) { save(); updateUndo(); } return; }
     if (dr.type === 'line') {
-      if (dr.path.length >= 2) { commit(); const it = { type: st.tool, cells: dr.path }; if (T[st.tool].valued) it.value = null; P.items.push(it); st.selItem = it; puzzleChanged(); }
+      if (dr.path.length >= 2) { commit(); const it = newItem(st.tool, { cells: dr.path }); P.items.push(it); st.selItem = it; puzzleChanged(); }
       else {
         const hits = itemsOfAt(st.tool, dr.path[0]);
         const k = hits.indexOf(st.selItem);
@@ -685,11 +891,15 @@
       }
     } else if (dr.type === 'cage') {
       const hits = itemsOfAt(st.tool, dr.cells[0]);
-      if (!dr.moved && hits.length) st.selItem = hits[0];
+      const sel = st.selItem && st.selItem.type === 'clone' && st.tool === 'clone' ? st.selItem : null;
+      if (!dr.moved && hits.length) { const k = hits.indexOf(st.selItem); st.selItem = hits[(k + 1) % hits.length]; }
+      else if (!dr.moved && sel) addCloneCopy(sel, dr.cells[0]);
       else {
-        const cells = dr.cells.filter(i => !dr.taken.has(i)).sort((a, b) => a - b);
+        // a fog trigger keeps its order: the first cell is the trigger
+        const cells = dr.cells.filter(i => !dr.taken.has(i));
+        if (st.tool !== 'fogtrigger') cells.sort((a, b) => a - b);
         if (!cells.length) st.selItem = hits[0] || null;
-        else { commit(); const it = { type: st.tool, cells }; if (T[st.tool].valued) it.value = null; P.items.push(it); st.selItem = it; puzzleChanged(); }
+        else { commit(); const it = newItem(st.tool, { cells }); P.items.push(it); st.selItem = it; puzzleChanged(); }
       }
     } else if (dr.type === 'paint') puzzleChanged();
     render(); updatePanels();
@@ -751,7 +961,13 @@
     } else if (k === 'line' || k === 'cage' || k === 'cell') {
       if (!p.inside) return;
       const hits = itemsOfAt(st.tool, p.i); if (!hits.length) return;
-      commit(); P.items = P.items.filter(it => it !== hits[hits.length - 1]); puzzleChanged();
+      const victim = hits[hits.length - 1];
+      commit();
+      // right-clicking a clone's copy removes just that copy
+      const copy = victim.type === 'clone' ? SV.cloneCopies(victim, n()).findIndex(cp => cp.includes(p.i)) : -1;
+      if (copy >= 0 && !victim.cells.includes(p.i)) { victim.copies.splice(copy, 1); st.selItem = victim; }
+      else P.items = P.items.filter(it => it !== victim);
+      puzzleChanged();
     } else if (k === 'edge') clickEdge(p, true);
     else if (k === 'vertex') clickVertex(p, true);
     else if (k === 'outside') clickOutside(p, true);
@@ -769,13 +985,29 @@
   }
   function paintCell(i, add) {
     const hits = itemsOfAt(st.tool, i);
+    // shading in another colour recolours the cell
+    if (add && st.tool === 'cosbg' && hits.length) { hits.forEach(it => { it.style = Object.assign({}, st.cosStyle.cosbg); }); return; }
     if (add && !hits.length) {
       if (st.tool === 'odd' || st.tool === 'even') P.items = P.items.filter(it => !((it.type === 'odd' || it.type === 'even') && it.cells[0] === i));
       if (st.tool === 'min' || st.tool === 'max') P.items = P.items.filter(it => !((it.type === 'min' || it.type === 'max') && it.cells[0] === i));
-      P.items.push({ type: st.tool, cells: [i] });
+      P.items.push(newItem(st.tool, { cells: [i] }));
     }
     if (!add && hits.length) P.items = P.items.filter(it => !hits.includes(it));
     model = null;
+  }
+  // symbols and text: a click on an empty cell adds one and selects it, a click on one selects it
+  function clickCosCell(i) {
+    const hits = itemsOfAt(st.tool, i);
+    if (hits.length) { st.selItem = hits[0]; return; }
+    commit(); const it = newItem(st.tool, { cells: [i] }); P.items.push(it); st.selItem = it; puzzleChanged();
+  }
+  // a copy of the clone whose top-left cell (the original's first cell) lands on `cell`
+  function addCloneCopy(it, cell) {
+    const [r0, c0] = rc(it.cells[0]), [r1, c1] = rc(cell), o = [r1 - r0, c1 - c0];
+    if (!o[0] && !o[1]) return;
+    if (it.copies.some(x => x[0] === o[0] && x[1] === o[1])) return;
+    if (SV.cloneCopies({ cells: it.cells, copies: [o] }, n())[0].some(c => c === null)) { out('That copy wouldn\'t fit inside the grid: the clicked cell is where the copy of the original\'s top-left cell goes.'); return; }
+    commit(); it.copies.push(o); st.selItem = it; puzzleChanged();
   }
   function clickEdge(p, remove) {
     if (!p.inside) return;
@@ -881,11 +1113,22 @@
     if (k === 'Escape') { st.selItem = null; st.sel.clear(); render(); updatePanels(); return; }
     if (it) {
       const t = T[it.type];
+      // text objects take any character; Backspace deletes one, and the object itself once it's empty
+      if ((it.type === 'costext' || it.type === 'coscage') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (k.length === 1 && it.text.length < 12) { e.preventDefault(); commit(); it.text += k; puzzleChanged(); return; }
+        if (k === 'Backspace' && it.text) { e.preventDefault(); commit(); it.text = it.text.slice(0, -1); puzzleChanged(); return; }
+      }
       if (k === 'Delete' || (k === 'Backspace' && !t.valued)) { e.preventDefault(); deleteSelItem(); return; }
       if (!t.valued) return;
-      if (it.type === 'quad') {
-        if (digit != null && digit >= 1 && (it.values || []).length < 4) { commit(); it.values.push(digit); puzzleChanged(); }
-        else if (k === 'Backspace') { e.preventDefault(); commit(); it.values.pop(); if (!it.values.length) P.items = P.items.filter(x => x !== it); puzzleChanged(); }
+      if (t.digitClue) {
+        if (digit != null && digit >= 1 && (it.values || []).length < t.digitClue) { commit(); it.values.push(digit); puzzleChanged(); }
+        else if (k === 'Backspace') {
+          e.preventDefault(); commit();
+          // a quadruple goes with its last digit; a look-and-say cage only when Backspace is pressed on an empty clue
+          if (it.type === 'quad' || !it.values.length) { it.values.pop(); if (!it.values.length) P.items = P.items.filter(x => x !== it); }
+          else it.values.pop();
+          puzzleChanged();
+        }
         return;
       }
       if (digit != null) {
@@ -1171,8 +1414,23 @@
     }
     return `<svg viewBox="0 0 24 24">${b}</svg>`;
   }
+  // icons for the newer tools, drawn on a 24×24 box
+  const ICONS = {
+    doublearrow: '<path d="M8.5 15.5L15.5 8.5" stroke="#9a9a9a" stroke-width="2"/><circle cx="6" cy="18" r="3.5" fill="#fff" stroke="#9a9a9a" stroke-width="2"/><circle cx="18" cy="6" r="3.5" fill="#fff" stroke="#9a9a9a" stroke-width="2"/>',
+    lockout: '<path d="M5 18L11 9L19 13" fill="none" stroke="#5f8f86" stroke-width="2.2"/><path d="M5 13.5L9.5 18L5 22.5L.5 18Z" fill="#fff" stroke="#5f8f86" stroke-width="1.6"/><path d="M19 8.5L23.5 13L19 17.5L14.5 13Z" fill="#fff" stroke="#5f8f86" stroke-width="1.6"/>',
+    lookandsay: '<rect x="4" y="4" width="16" height="16" fill="none" stroke="#8a4fbf" stroke-width="1.5" stroke-dasharray="1 2.4" stroke-linecap="round"/><text x="6" y="11" font-size="6.5" font-weight="700" fill="#8a4fbf">1522</text>',
+    clone: '<rect x="2.5" y="2.5" width="9" height="9" fill="#d9a441" fill-opacity=".45" stroke="#d9a441" stroke-width="1.4"/><rect x="12.5" y="12.5" width="9" height="9" fill="#d9a441" fill-opacity=".3" stroke="#d9a441" stroke-width="1.4" stroke-dasharray="2.5 1.5"/>',
+    cosline: '<path d="M4 18L10 8L20 14" fill="none" stroke="#e0802a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 10.5l4 3.5-5 1" fill="none" stroke="#e0802a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    coscage: '<rect x="4" y="4" width="16" height="16" fill="#333" fill-opacity=".12" stroke="#333" stroke-width="1.4"/><text x="6.5" y="11" font-size="7" font-weight="700" fill="#333">A</text>',
+    cossymbol: '<path d="M12 3.5L14.3 9.3L20.5 9.6L15.7 13.5L17.3 19.6L12 16.2L6.7 19.6L8.3 13.5L3.5 9.6L9.7 9.3Z" fill="#9b59b6" fill-opacity=".75" stroke-linejoin="round"/>',
+    costext: '<text x="12" y="17" font-size="13" text-anchor="middle" font-weight="700" fill="#1a1a1a">Aa</text>',
+    cosbg: '<rect x="3" y="3" width="18" height="18" fill="#ffe08a" stroke="#d8b64a"/>',
+    foglight: '<rect x="2" y="2" width="20" height="20" fill="#c5ccd5"/><circle cx="12" cy="10" r="5" fill="#fff6c8" stroke="#5b7fa6" stroke-width="1.6"/><path d="M9.5 17h5M10 19.5h4" stroke="#5b7fa6" stroke-width="1.6" stroke-linecap="round"/>',
+    fogtrigger: '<rect x="2" y="2" width="20" height="20" fill="#c5ccd5"/><circle cx="9" cy="9" r="4" fill="none" stroke="#5b7fa6" stroke-width="2"/><path d="M12 12l7 7M16 16l2-2M18.5 18.5l1.5-1.5" stroke="#5b7fa6" stroke-width="2" stroke-linecap="round"/>'
+  };
   function icon(id) {
     if (T[id] && T[id].custom) return customIcon(T[id].def);
+    if (ICONS[id]) return `<svg viewBox="0 0 24 24">${ICONS[id]}</svg>`;
     const t = tdef(id), k = t.kind, col = t.color || '#444';
     const w = id === 'arrow' ? 2 : Math.max(2, (LINE_W[id] || .2) * 14);
     let b = '';
@@ -1194,8 +1452,14 @@
     else if (id === 'odd') b = '<circle cx="12" cy="12" r="8" fill="#cfcfcf"/>';
     else if (id === 'even') b = '<rect x="4" y="4" width="16" height="16" fill="#cfcfcf"/>';
     else if (id === 'min' || id === 'max') b = `<rect x="3" y="3" width="18" height="18" fill="${id === 'min' ? '#7fb0ff' : '#ff8a8a'}" fill-opacity=".4"/><path d="${id === 'min' ? 'M8 8l4 4 4-4' : 'M8 14l4-4 4 4'}" fill="none" stroke="#333" stroke-width="1.6"/>`;
+    else if (id === 'circle') b = '<circle cx="12" cy="12" r="8" fill="none" stroke="#4a4a4a" stroke-width="2"/>';
+    else if (id === 'rowindex' || id === 'colindex') {
+      const c = id === 'rowindex' ? '#5a8fd6' : '#d65a5a';
+      b = `<rect x="3" y="3" width="18" height="18" fill="${c}" fill-opacity=".3"/><path d="${id === 'rowindex' ? 'M12 5v14M9 8l3-3 3 3M9 16l3 3 3-3' : 'M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3'}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
     else if (k === 'outside') {
       b = '<rect x="9" y="9" width="12" height="12" fill="none" stroke="#bbb"/>';
+      if (id === 'numroom') b += '<rect x="1" y="11" width="8" height="8" rx="1.5" fill="none" stroke="#222" stroke-dasharray="2 1.4"/><text x="5" y="17.5" font-size="7" font-weight="700" text-anchor="middle">6</text>';
       if (id === 'littlekiller') b += '<text x="6" y="10" font-size="8" font-weight="700" text-anchor="middle">9</text><path d="M7 7l5 5M12 12h-3.5M12 12V8.5" stroke="#222" stroke-width="1.4" fill="none"/>';
       if (id === 'sandwich') b += '<text x="5" y="18" font-size="9" font-weight="700" text-anchor="middle">7</text>';
       if (id === 'skyscraper') b += '<rect x="1" y="11" width="8" height="8" rx="1.5" fill="none" stroke="#222"/><text x="5" y="17.5" font-size="7" font-weight="700" text-anchor="middle">3</text>';
@@ -1221,7 +1485,7 @@
         const b = document.createElement('button');
         b.className = 'tool' + (id === st.tool ? ' on' : '') + (T[id] && T[id].error ? ' broken' : ''); b.dataset.tool = id;
         b.innerHTML = icon(id) + `<span>${esc(tdef(id).label)}</span>`;
-        b.title = T[id] ? (T[id].error ? 'Formula error: ' + T[id].error : T[id].rule) : tdef(id).label;
+        b.title = T[id] ? (T[id].error ? 'Formula error: ' + T[id].error : SV.ruleOf(id, P) || T[id].label) : tdef(id).label;
         b.onclick = () => selectTool(id);
         grid.appendChild(b);
       }
@@ -1239,8 +1503,9 @@
       const inp = l.querySelector('input');
       inp.onchange = () => { commit(); if (inp.checked) P.global[key] = true; else delete P.global[key]; puzzleChanged(); };
     };
-    for (const [key, label, rule] of SV.GLOBALS) {
-      const l = document.createElement('label'); l.className = 'chk'; l.title = rule;
+    for (const g of SV.GLOBALS) {
+      const [key, label] = g;
+      const l = document.createElement('label'); l.className = 'chk'; l.title = SV.globalRule(g, P);
       l.innerHTML = `<input type="checkbox" data-g="${key}"> ${label}`;
       toggle(l, key); box.appendChild(l);
     }
@@ -1260,7 +1525,50 @@
     add.title = 'Make your own global rule with a formula, or let an AI write it (lines, cages and other drawn constraints are under Custom)';
     add.onclick = () => openBuilder(blankDraft('global'));
     box.appendChild(add);
+    // settings of the global rules that are on (filled in by updatePanels)
+    const gp = document.createElement('div'); gp.id = 'globalParams'; gp.className = 'gparams'; box.appendChild(gp);
   }
+  // ---------- settings editors ----------
+  const paramText = (spec, v) => spec.type === 'groups' ? v.map(g => g.join('')).join('/') : spec.type === 'ints' ? v.join(', ') : v;
+  function parseParam(spec, text) {
+    text = String(text);
+    if (spec.type === 'int') return /^\s*\d+\s*$/.test(text) ? parseInt(text, 10) : NaN;
+    if (spec.type === 'ints') return (text.match(/\d+/g) || []).map(Number);
+    // groups: 123/456/789, or separated by spaces
+    const parts = /[/|;]/.test(text) ? text.split(/[/|;]/) : text.trim().split(/\s+/);
+    return parts.map(g => (g.match(/\d/g) || []).map(Number)).filter(g => g.length);
+  }
+  function paramsHtml(id) {
+    return (SV.PARAMS[id] || []).map(spec => {
+      const v = SV.param(P, id, spec.key), attrs = `data-pid="${id}" data-pkey="${spec.key}"`;
+      if (spec.type === 'bool') return `<label class="chk"><input type="checkbox" ${attrs}${v ? ' checked' : ''}> ${esc(spec.label)}</label>`;
+      const inp = spec.type === 'int' ? `<input type="number" min="${spec.min}" max="${spec.max}" value="${v}" ${attrs}>`
+        : `<input value="${esc(paramText(spec, v))}" ${attrs} spellcheck="false" autocomplete="off"${spec.hint ? ` placeholder="${esc(spec.hint)}"` : ''}>`;
+      return `<label class="prm"><span>${esc(spec.label)}</span>${inp}</label>` + (spec.hint ? `<p class="muted phint">${esc(spec.hint)}</p>` : '');
+    }).join('');
+  }
+  function bindParams(box) {
+    box.querySelectorAll('[data-pid]').forEach(el => {
+      el.onchange = () => {
+        const id = el.dataset.pid, spec = SV.PARAMS[id].find(x => x.key === el.dataset.pkey);
+        const v = SV.cleanParam(spec, spec.type === 'bool' ? el.checked : parseParam(spec, el.value));
+        if (v === undefined) {
+          el.classList.add('err');
+          out(spec.type === 'groups' ? `Digit groups: ${spec.min} to ${spec.max} groups of digits 1–9, each digit in one group at most, e.g. 123/456/789.`
+            : `${esc(spec.label)}: ${spec.type === 'ints' ? 'numbers' : 'a number'} from ${spec.min} to ${spec.max}.`);
+          return;
+        }
+        commit(); P.params[id] = Object.assign({}, P.params[id], { [spec.key]: v }); puzzleChanged();
+      };
+    });
+  }
+  // the look of a cosmetic object (or of the next one drawn)
+  function cosStyleHtml(type, cs) {
+    return `<label class="prm"><span>Colour</span><input type="color" data-cs="color" value="${cs.color}"></label>` +
+      Object.entries(SV.COS_STYLE[type]).map(([key, opts]) => `<label class="prm"><span>${COS_LABELS[key]}</span><select data-cs="${key}">` +
+        opts.map(o => `<option value="${o}"${o === cs[key] ? ' selected' : ''}>${COS_OPTIONS[o]}</option>`).join('') + '</select></label>').join('');
+  }
+  const bindCosStyle = (box, apply) => box.querySelectorAll('[data-cs]').forEach(el => { el.onchange = () => apply(el.dataset.cs, el.value); });
   // the entry HUD (mode buttons + numpad) follows the held modifiers: Shift shows corner, Ctrl centre
   function buildNumpad() {
     const box = $('numpad'); box.innerHTML = '';
@@ -1292,10 +1600,18 @@
     $('modeSet').classList.toggle('on', set); $('modeSolve').classList.toggle('on', !set);
     $('setPanel').hidden = !set; $('solvePanel').hidden = set;
     $('metaSet').hidden = !set; $('rulesView').hidden = set;
-    document.querySelectorAll('#globals input').forEach(inp => {
+    document.querySelectorAll('#globals input[data-g]').forEach(inp => {
       inp.checked = !!P.global[inp.dataset.g];
       inp.disabled = inp.dataset.g === 'disjoint' && (P.squish || !SV.BOX[P.size]);
+      const g = SV.GLOBALS.find(x => x[0] === inp.dataset.g);
+      if (g) inp.parentElement.title = SV.globalRule(g, P);
     });
+    const gp = $('globalParams'), withParams = SV.GLOBALS.filter(g => P.global[g[0]] && SV.PARAMS[g[0]]);
+    if (gp) {
+      gp.innerHTML = withParams.map(g => `<div class="pbox"><b>${esc(g[1])}</b>${paramsHtml(g[0])}</div>`).join('');
+      gp.hidden = !withParams.length; bindParams(gp);
+    }
+    document.querySelectorAll('#tools .tool[data-tool]').forEach(b => { const t = T[b.dataset.tool]; if (t && !t.custom) b.title = SV.ruleOf(t.id, P) || t.label; });
     $('inTitle').value = P.title; $('inAuthor').value = P.author; $('inRules').value = P.rules;
     const rules = (P.rules && P.rules.trim()) || SV.autoRules(P);
     $('rulesText').innerHTML = rules.split(/\n+/).map(l => `<p>${esc(l)}</p>`).join('');
@@ -1303,9 +1619,20 @@
     const th = $('toolHelp'), ip = $('itemPanel');
     if (set) {
       const kind = toolKind(), t = tdef(st.tool);
-      let h = st.tool === 'region' ? HELP.region : HELP[kind];
+      let h = st.tool === 'region' ? HELP.region : TOOL_HELP[st.tool] || HELP[kind];
       if (isDiagClue(st.tool)) h += ' Click it again to rotate the arrow.';
-      th.innerHTML = `<h3>${esc(t.label)}</h3><p>${h}</p>` + (T[st.tool] ? `<p class="muted" style="margin-top:6px">${esc(T[st.tool].rule)}</p>` : '');
+      const rule = T[st.tool] ? SV.ruleOf(st.tool, P) || (T[st.tool].fog ? SV.FOG_RULE : '') : '';
+      th.innerHTML = `<h3>${esc(t.label)}</h3><p>${h}</p>` + (rule ? `<p class="muted" style="margin-top:6px">${esc(rule)}</p>` : '');
+      // settings: the tool's own, the fog's, or the look of the next cosmetic object
+      const pid = T[st.tool] && T[st.tool].fog ? 'fog' : st.tool;
+      if (SV.PARAMS[pid]) {
+        th.insertAdjacentHTML('beforeend', `<div class="pbox">${pid === 'fog' ? '<b>A correct digit clears its cell and</b>' : '<b>Settings for the whole puzzle</b>'}${paramsHtml(pid)}</div>`);
+        bindParams(th);
+      }
+      if (T[st.tool] && T[st.tool].cosmetic) {
+        th.insertAdjacentHTML('beforeend', `<div class="pbox"><b>Look of new ${esc(t.label.toLowerCase())}s</b>${cosStyleHtml(st.tool, st.cosStyle[st.tool])}</div>`);
+        bindCosStyle(th, (key, v) => { st.cosStyle[st.tool][key] = v; });
+      }
       if (T[st.tool] && T[st.tool].custom) {
         const def = T[st.tool].def, inLib = libLoad().find(x => x.id === def.id);
         const libLabel = !inLib ? 'Save to library' : JSON.stringify(inLib) !== JSON.stringify(def) ? 'Update library' : '';
@@ -1320,22 +1647,30 @@
     } else th.hidden = true;
     const it = set ? st.selItem : null;
     if (it) {
-      const t = T[it.type];
-      let val = '';
-      if (t.valued) val = it.type === 'quad'
-        ? `<input id="ipVal" value="${(it.values || []).join('')}" placeholder="digits">`
+      const t = T[it.type], hasText = it.type === 'costext' || it.type === 'coscage';
+      let val = '', more = '';
+      if (t.valued) val = t.digitClue
+        ? `<input id="ipVal" value="${(it.values || []).join('')}" placeholder="digits" maxlength="${t.digitClue}">`
         : `<input id="ipVal" type="number" min="0" max="999" value="${it.value == null ? '' : it.value}" placeholder="${t.custom && t.def.dflt != null ? t.def.dflt : 'clue'}">`;
+      if (hasText) val = `<input id="ipText" value="${esc(it.text)}" maxlength="12" placeholder="${it.type === 'coscage' ? 'label' : 'text'}">`;
+      if (it.type === 'lookandsay' && (it.values || []).length % 2) more += '<p class="bad" style="margin-top:6px">The clue needs an even number of digits: a count, then a digit.</p>';
+      if (it.type === 'clone') more += `<p class="muted" style="margin-top:6px">${it.copies.length ? `${it.copies.length} cop${it.copies.length > 1 ? 'ies' : 'y'}. ` : 'No copies yet. '}` +
+        'With the Clone tool, click an empty cell to add a copy there (it becomes the copy of the top-left cell); right-click a copy to remove it.</p>';
+      if (it.type === 'fogtrigger') more += `<p class="muted" style="margin-top:6px">When ${cellName(it.cells[0])} gets its correct digit, ${it.cells.length > 1 ? `it and ${it.cells.length - 1} more cell${it.cells.length > 2 ? 's' : ''} clear` : 'only that cell clears'}.</p>`;
+      if (t.cosmetic) more += `<div class="pbox">${cosStyleHtml(it.type, it.style)}</div>`;
       const cycle = st.tool === 'pick' && st.pickHits > 1 ? `<p class="muted" style="margin-top:6px">${st.pickHits} objects here: click again for the next one.</p>` : '';
-      ip.innerHTML = `<h3>Selected: ${esc(t.label)}</h3><div class="row">${val}<button id="ipDel">Delete</button></div>${cycle}`;
+      ip.innerHTML = `<h3>Selected: ${esc(t.label)}</h3><div class="row">${val}<button id="ipDel">Delete</button></div>${more}${cycle}`;
       ip.hidden = false;
       $('ipDel').onclick = deleteSelItem;
       const iv = $('ipVal');
       if (iv) iv.onchange = () => {
         commit();
-        if (it.type === 'quad') it.values = iv.value.replace(/[^1-9]/g, '').slice(0, 4).split('').map(Number);
+        if (t.digitClue) it.values = iv.value.replace(/[^1-9]/g, '').slice(0, t.digitClue).split('').map(Number);
         else it.value = iv.value === '' ? null : Math.max(0, Math.min(999, parseInt(iv.value, 10) || 0));
         puzzleChanged();
       };
+      if (hasText) $('ipText').onchange = e => { commit(); it.text = e.target.value.slice(0, 12); puzzleChanged(); };
+      if (t.cosmetic) bindCosStyle(ip, (key, v) => { commit(); it.style = Object.assign({}, it.style, { [key]: v }); st.cosStyle[it.type] = Object.assign({}, it.style); puzzleChanged(); });
     } else ip.hidden = true;
     updateUndo();
   }
@@ -1995,13 +2330,20 @@ ${examples.join('\n\n')}`;
   const spadOpts = s => ({ lineW: LINE_W, customWidth: CW, solution: s && s.unique ? s.solution : null });
   const spadUrl = s => EXPORT.sudokuPadUrl(P, spadOpts(s));
 
+  // SudokuPad clears fog in the 3×3 area around a correct digit, and only knows which digits are correct from the solution
+  function spadFogNote(s) {
+    if (!fogOn()) return '';
+    const std = SV.param(P, 'fog', 'orth') && SV.param(P, 'fog', 'diag') && !SV.param(P, 'fog', 'knight');
+    return (s && !s.unique ? ' <span class="bad">Fog needs a unique solution, so SudokuPad won\'t clear it.</span>' : '') +
+      (std ? '' : ' <span class="bad">SudokuPad always clears the 3×3 area around a correct digit, so its fog clears differently from your setting.</span>');
+  }
   async function refreshSpad() {
     $('spUrl').value = spadUrl(null); $('spMsg').innerHTML = solNote(null);
     const s = await exportSolution();
     if (!s || ex.tab !== 'spad') return;
     $('spUrl').value = spadUrl(s);
     $('spMsg').innerHTML = solNote(s, 'Unique solution: SudokuPad will tell solvers when they have solved it.') +
-      (s.unique ? '' : ' The link works, but SudokuPad won\'t check the answer.');
+      (s.unique ? '' : ' The link works, but SudokuPad won\'t check the answer.') + spadFogNote(s);
   }
   // A short link is kept with the puzzle along with the fingerprint of the puzzle it was made for:
   // after an edit it would open the old version, so it is flagged and the Logic Masters text uses the long link.
