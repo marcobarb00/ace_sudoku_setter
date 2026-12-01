@@ -121,11 +121,19 @@ const EXPORT = (() => {
     };
 
     // ---- items ----
+    const cname = i => { const [r, c] = rc(i); return `r${r + 1}c${c + 1}`; };
+    const SYM_R = { small: .2, medium: .3, large: .4 }, TEXT_FS = { small: .24, medium: .36, large: .52 };
     for (const it of P.items) {
-      const t = T[it.type]; if (!t) continue;
-      const k = t.kind, cu = t.custom ? t.def.style : null;
+      const t = T[it.type]; if (!t || t.fog) continue;
+      const k = t.kind, cu = t.custom ? t.def.style : it.type === 'cosline' || it.type === 'coscage' ? Object.assign({ prefix: '' }, it.style) : null;
       if (k === 'line') {
         const pts = it.cells.map(ctr);
+        if (it.type === 'doublearrow') {
+          const R = .38;
+          if (pts.length > 1) line([arrowFrom(pts[0], pts[1], R)].concat(pts.slice(1, -1), [arrowFrom(pts[pts.length - 1], pts[pts.length - 2], R)]), t.color, 3);
+          for (const p of pts.length > 1 ? [pts[0], pts[pts.length - 1]] : [pts[0]]) disc(out.overlays, p, .76, hexA('#ffffff', .6), t.color, 3);
+          continue;
+        }
         if (cu) {
           const w = CW[cu.width] * CELL;
           if (cu.ends === 'bulb') disc(out.underlays, pts[0], .72, hexA(cu.color));
@@ -133,6 +141,7 @@ const EXPORT = (() => {
           if (cu.pattern === 'dashed') line(pts, '#ffffffff', Math.min(.045 * CELL, w * .3), { 'stroke-dasharray': `${r3(.1 * CELL)} ${r3(.075 * CELL)}`, 'stroke-linecap': 'butt' });
           if (cu.pattern === 'dotted') line(pts, '#ffffffff', Math.min(.07 * CELL, w * .45), { 'stroke-dasharray': `0 ${r3(.16 * CELL)}` });
           if (cu.ends === 'circles') for (const p of [pts[0], pts[pts.length - 1]]) disc(out.overlays, p, .76, '#ffffffff', cu.color, 3);
+          if (cu.ends === 'arrow' && pts.length > 1) out.arrows.push({ wayPoints: pts.slice(-2), color: cu.color, thickness: Math.max(3, w * .6), headLength: Math.max(.24, w / CELL * 1.6) });
           if (has(it.value)) label(Math.min(...it.cells), it.value);
           continue;
         }
@@ -146,12 +155,22 @@ const EXPORT = (() => {
         line(pts, hexA(col, it.type === 'renban' ? .72 : .9), w);
         if (it.type === 'slowthermo') line(pts, '#ffffffff', .07 * CELL, { 'stroke-dasharray': `0 ${r3(.16 * CELL)}` });
         if (it.type === 'between') for (const p of [pts[0], pts[pts.length - 1]]) disc(out.overlays, p, .76, '#ffffffff', col, 3);
+        if (it.type === 'lockout') for (const p of [pts[0], pts[pts.length - 1]]) square(out.overlays, p, .566, '#ffffffff', col, 3, { angle: 45 });
       } else if (k === 'cage') {
-        if (cu) {
+        if (it.type === 'clone') {
+          const parts = [it.cells].concat(SV.cloneCopies(it, N).map(cp => cp.filter(c => c !== null)));
+          parts.forEach((cells, j) => {
+            fillCells(cells, t.color, j ? .22 : .32);
+            for (const sg of outline(cells, .05)) line(sg, t.color, 2, Object.assign({ 'stroke-linecap': 'square' }, j ? { 'stroke-dasharray': '6 3' } : {}));
+          });
+        } else if (it.type === 'lookandsay') {
+          out.cages.push(Object.assign({ cells: it.cells.map(rc), outlineC: t.color, fontC: t.color }, (it.values || []).length ? { value: it.values.join('') } : {}));
+        } else if (cu) {
           if (cu.fill !== 'none') fillCells(it.cells, cu.color, cu.fill === 'strong' ? .35 : .17);
           const cage = { cells: it.cells.map(rc), style: cu.border === 'dashed' ? 'killer' : 'hidden', outlineC: cu.color };
-          if (t.def.unique) cage.unique = true;
-          if (has(it.value)) { cage.value = cu.prefix + it.value; cage.fontC = '#1a1a1a'; }
+          if (t.def && t.def.unique) cage.unique = true;
+          const v = it.type === 'coscage' ? it.text : it.value;
+          if (has(v)) { cage.value = cu.prefix + v; cage.fontC = it.type === 'coscage' ? cu.color : '#1a1a1a'; }
           if (cu.border === 'solid') for (const s of outline(it.cells, .07)) line(s, cu.color, 1.4, { 'stroke-linecap': 'square' });
           out.cages.push(cage);
         } else if (it.type === 'extraregion') {
@@ -185,7 +204,7 @@ const EXPORT = (() => {
           text(pt(r + .5 - dr * .14, c + .5 - dc * .14), v, .32 * CELL, col);
           continue;
         }
-        const frame = cu ? cu.frame : it.type === 'skyscraper' ? 'square' : it.type === 'xsum' ? 'circle' : 'none';
+        const frame = cu ? cu.frame : it.type === 'skyscraper' || it.type === 'numroom' ? 'square' : it.type === 'xsum' ? 'circle' : 'none';
         if (frame === 'square') square(out.overlays, center, .52, 'none', col, 1.5);
         if (frame === 'circle') disc(out.overlays, center, .56, 'none', col, 1.5);
         text(center, v, fs, col);
@@ -198,7 +217,24 @@ const EXPORT = (() => {
           else square(out.underlays, center, 1, hexA(cu.color, .28));
         } else if (it.type === 'odd') disc(out.underlays, center, .72, '#d2d2d2ff');
         else if (it.type === 'even') square(out.underlays, center, .72, '#d2d2d2ff');
-        else {
+        else if (it.type === 'circle') disc(out.underlays, center, .8, '#ffffff00', '#4a4a4a', 2.2);
+        else if (it.type === 'rowindex' || it.type === 'colindex') {
+          const col = it.type === 'rowindex' ? '#5a8fd6' : '#d65a5a', v = it.type === 'rowindex';
+          square(out.underlays, center, 1, hexA(col, .2));
+          line(v ? [pt(r + .14, c + .5), pt(r + .86, c + .5)] : [pt(r + .5, c + .14), pt(r + .5, c + .86)], hexA(col, .55), 2);
+        } else if (it.type === 'cosbg') square(out.underlays, center, 1, hexA(it.style.color, .55));
+        else if (it.type === 'costext') { if (it.text) text(center, it.text, TEXT_FS[it.style.size] * CELL * (it.text.length > 3 ? 3 / it.text.length : 1), it.style.color); }
+        else if (it.type === 'cossymbol') {
+          const cs = it.style, R = SYM_R[cs.size], solid = cs.fill === 'solid', fill = solid ? hexA(cs.color, .75) : '#ffffff00', bd = solid ? null : cs.color;
+          if (cs.shape === 'circle') disc(out.underlays, center, 2 * R, fill, bd, 2.5);
+          else if (cs.shape === 'dot') disc(out.underlays, center, .7 * R, fill, bd, 2.5);
+          else if (cs.shape === 'square') square(out.underlays, center, 1.76 * R, fill, bd, 2.5);
+          else if (cs.shape === 'diamond') square(out.underlays, center, 1.414 * R, fill, bd, 2.5, { angle: 45 });
+          else {   // no such shapes in SudokuPad: a character instead
+            const ch = { triangle: solid ? '▲' : '△', star: solid ? '★' : '☆', cross: '✕' }[cs.shape];
+            text(center, ch, 2.2 * R * CELL, cs.color);
+          }
+        } else if (it.type === 'min' || it.type === 'max') {
           const col = it.type === 'min' ? '#7fb0ff' : '#ff8a8a', o = it.type === 'min' ? 1 : -1, kk = .1;
           square(out.underlays, center, 1, hexA(col, .25));
           // a small chevron on each side: pointing in for minimum, out for maximum
@@ -206,6 +242,12 @@ const EXPORT = (() => {
           chev(r + .12, c + .5, 1, 0); chev(r + .88, c + .5, -1, 0); chev(r + .5, c + .12, 0, 1); chev(r + .5, c + .88, 0, -1);
         }
       }
+    }
+    // fog: lights, and triggers that clear their own area when the trigger cell gets its correct digit
+    if (P.items.some(it => T[it.type] && T[it.type].fog)) {
+      out.foglight = P.items.filter(it => it.type === 'foglight').map(it => rc(it.cells[0]));
+      const trig = P.items.filter(it => it.type === 'fogtrigger').map(it => ({ trigger: { type: 'cellvalue', cell: cname(it.cells[0]) }, effect: { type: 'foglight', cells: it.cells.map(cname).join('') } }));
+      if (trig.length) out.triggereffect = trig;
     }
     for (const key of ['lines', 'arrows', 'underlays', 'overlays']) if (!out[key].length) delete out[key];
     return out;

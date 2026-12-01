@@ -36,7 +36,7 @@
       size: n, digits: squish ? 9 : n, squish: !!squish,
       regions: squish ? new Array(49).fill(-1) : SV.defaultRegions(n),
       givens: new Array(n * n).fill(0),
-      global: {}, items: [], custom: []
+      global: {}, params: {}, items: [], custom: []
     };
   };
   SV.SQUISH_OFFSETS = [0, 2, 4];
@@ -50,6 +50,13 @@
     return boxes;
   };
   SV.cellName = (i, n) => 'r' + (Math.floor(i / n) + 1) + 'c' + (i % n + 1);
+  // A clone's copies: the cells of the original shifted by each offset [dr, dc] (null if a copy leaves the grid).
+  SV.cloneCopies = function (it, n) {
+    return (it.copies || []).map(([dr, dc]) => it.cells.map(c => {
+      const r = Math.floor(c / n) + dr, k = c % n + dc;
+      return r >= 0 && k >= 0 && r < n && k < n ? r * n + k : null;
+    }));
+  };
 
   // Cells covered by an item (for vertex / outside items they are derived).
   SV.cellsOf = function (it, n) {
@@ -75,12 +82,87 @@
       else for (let k = n - 1; k >= 0; k--) out.push(r * n + k);
       return out;
     }
+    if (it.type === 'clone') return it.cells.concat(...SV.cloneCopies(it, n).map(cp => cp.filter(c => c !== null)));
     return it.cells || [];
   };
+
+  // ---------- settings ----------
+  // Some constraints and global rules have settings that apply to all of their objects in the puzzle,
+  // kept in p.params[id][key]. A missing setting uses its default, so older puzzles behave as before.
+  // Types: int (min..max), ints (a list of them), groups (2+ disjoint digit groups, min..max of them), bool.
+  SV.defaultGroups = D => {
+    const g = Math.max(1, Math.floor(D / 3)), out = [[], [], []];
+    for (let v = 1; v <= D; v++) out[Math.min(2, Math.floor((v - 1) / g))].push(v);
+    return out.filter(x => x.length);
+  };
+  const fourGroups = D => D === 9 ? [[1, 2], [3, 4, 5], [6, 7], [8, 9]] : SV.defaultGroups(D);
+  SV.PARAMS = {
+    whisper: [{ key: 'diff', label: 'Minimum difference', type: 'int', min: 1, max: 8, dflt: () => 3 }],
+    kropkiW: [{ key: 'diff', label: 'Difference', type: 'int', min: 1, max: 8, dflt: () => 1 },
+      { key: 'override', label: 'Cells with a white dot ignore the negative black-dot rule', type: 'bool', dflt: () => true }],
+    kropkiB: [{ key: 'ratio', label: 'Ratio 1 :', type: 'int', min: 2, max: 9, dflt: () => 2 },
+      { key: 'override', label: 'Cells with a black dot ignore the negative white-dot rule', type: 'bool', dflt: () => true }],
+    entropic: [{ key: 'groups', label: 'Digit groups', type: 'groups', min: 2, max: 5, dflt: p => SV.defaultGroups(p.digits),
+      hint: 'one group per set of consecutive cells, e.g. 123/456/789 or 12/345/67/89' }],
+    modular: [{ key: 'mod', label: 'Modulus', type: 'int', min: 2, max: 5, dflt: () => 3 }],
+    lockout: [{ key: 'diff', label: 'Ends differ by at least', type: 'int', min: 1, max: 8, dflt: p => Math.floor(p.digits / 2) }],
+    negW: [{ key: 'diffs', label: 'Forbidden differences', type: 'ints', min: 1, max: 8, dflt: p => [SV.param(p, 'kropkiW', 'diff')] }],
+    negB: [{ key: 'ratios', label: 'Forbidden ratios 1 :', type: 'ints', min: 2, max: 9, dflt: p => [SV.param(p, 'kropkiB', 'ratio')] }],
+    gentropy: [{ key: 'groups', label: 'Digit groups', type: 'groups', min: 2, max: 4, dflt: p => SV.defaultGroups(p.digits),
+      hint: 'every 2×2 square has a digit from each group, e.g. 123/456/789' }],
+    fog: [{ key: 'orth', label: 'its orthogonal neighbours', type: 'bool', dflt: () => true },
+      { key: 'diag', label: 'its diagonal neighbours', type: 'bool', dflt: () => true },
+      { key: 'knight', label: 'the cells a knight\'s move away', type: 'bool', dflt: () => false }]
+  };
+  SV.FOUR_GROUPS = fourGroups;
+  SV.param = function (p, id, key) {
+    const spec = (SV.PARAMS[id] || []).find(s => s.key === key);
+    const v = p.params && p.params[id] ? p.params[id][key] : undefined;
+    return v === undefined ? spec.dflt(p) : v;
+  };
+  // A setting's value as given, or undefined if it isn't valid (puzzles from links and files are untrusted).
+  SV.cleanParam = function (spec, v) {
+    const isInt = x => Number.isInteger(x) && x >= spec.min && x <= spec.max;
+    if (spec.type === 'bool') return typeof v === 'boolean' ? v : undefined;
+    if (spec.type === 'int') return isInt(v) ? v : undefined;
+    if (spec.type === 'ints') {
+      if (!Array.isArray(v) || v.length > 9 || !v.every(isInt)) return undefined;
+      return [...new Set(v)].sort((a, b) => a - b);
+    }
+    if (spec.type === 'groups') {
+      if (!Array.isArray(v) || v.length < spec.min || v.length > spec.max) return undefined;
+      const seen = new Set();
+      for (const g of v) {
+        if (!Array.isArray(g) || !g.length) return undefined;
+        for (const d of g) { if (!Number.isInteger(d) || d < 1 || d > 9 || seen.has(d)) return undefined; seen.add(d); }
+      }
+      return v.map(g => g.slice().sort((a, b) => a - b));
+    }
+    return undefined;
+  };
+  SV.cleanParams = function (raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [id, specs] of Object.entries(SV.PARAMS)) {
+      const r = raw[id];
+      if (!r || typeof r !== 'object') continue;
+      for (const spec of specs) {
+        const v = SV.cleanParam(spec, r[spec.key]);
+        if (v !== undefined) (out[id] = out[id] || {})[spec.key] = v;
+      }
+    }
+    return out;
+  };
+  const groupsText = gs => gs.map(g => '{' + g.join(',') + '}').join(', ');
+  const listOr = xs => xs.length < 2 ? String(xs[0]) : xs.slice(0, -1).join(', ') + ' or ' + xs[xs.length - 1];
+  // digit -> index of its group (-1: in none)
+  const groupIndex = gs => { const m = new Array(10).fill(-1); gs.forEach((g, k) => g.forEach(d => { m[d] = k; })); return m; };
 
   // ---------- constraint library ----------
   const T = SV.TYPES = {};
   function def(id, o) { o.id = id; T[id] = o; }
+  // a type's rule text: plain, or worked out from the puzzle's settings
+  SV.ruleOf = (id, p) => { const t = T[id]; return !t ? '' : typeof t.rule === 'function' ? t.rule(p) : t.rule || ''; };
 
   function distinctKnown(vals) {
     let seen = 0;
@@ -238,27 +320,96 @@
       });
     }
   });
+  // Every k consecutive cells contain one digit from each of k groups: with the groups disjoint, that is the
+  // same as cells fewer than k apart on the line being in different groups.
   def('entropic', {
     label: 'Entropic line', kind: 'line', group: 'Lines', color: '#f07a7a',
-    rule: 'Any three consecutive cells on a salmon entropic line contain one low (1–3), one middle (4–6) and one high (7–9) digit.',
-    build(it, X) {
-      const g = Math.max(1, Math.floor(X.D / 3)), cat = v => Math.min(2, Math.floor((v - 1) / g));
-      const fn = (a, b) => cat(a) !== cat(b);
-      pairsAlong(it.cells, 1, X, fn); pairsAlong(it.cells, 2, X, fn);
+    rule(p) {
+      const gs = SV.param(p, 'entropic', 'groups'), D = p.digits;
+      const std = JSON.stringify(gs) === JSON.stringify(SV.defaultGroups(D)) && gs.length === 3;
+      return std ? `Any three consecutive cells on a salmon entropic line contain one low (${gs[0].join(',')}), one middle (${gs[1].join(',')}) and one high (${gs[2].join(',')}) digit.`
+        : `Any ${gs.length} consecutive cells on a salmon entropic line contain one digit from each of ${groupsText(gs)}.`;
+    },
+    build(it, X, p) {
+      const gs = SV.param(p, 'entropic', 'groups'), gi = groupIndex(gs);
+      for (const c of it.cells) X.unary(c, v => gi[v] >= 0);
+      const fn = (a, b) => gi[a] !== gi[b];
+      for (let dist = 1; dist < gs.length; dist++) pairsAlong(it.cells, dist, X, fn);
     }
   });
   def('modular', {
     label: 'Modular line', kind: 'line', group: 'Lines', color: '#b3854f',
-    rule: 'Any three consecutive cells on a brown modular line contain one digit from each of {1,4,7}, {2,5,8} and {3,6,9}.',
-    build(it, X) {
-      const fn = (a, b) => a % 3 !== b % 3;
-      pairsAlong(it.cells, 1, X, fn); pairsAlong(it.cells, 2, X, fn);
+    rule(p) {
+      const m = SV.param(p, 'modular', 'mod'), sets = [];
+      for (let r = 1; r <= m; r++) { const s = []; for (let v = r; v <= p.digits; v += m) s.push(v); if (s.length) sets.push(s); }
+      return `Any ${m === 3 ? 'three' : m} consecutive cells on a brown modular line contain one digit from each of ${groupsText(sets)}.`;
+    },
+    build(it, X, p) {
+      const m = SV.param(p, 'modular', 'mod'), fn = (a, b) => a % m !== b % m;
+      for (let dist = 1; dist < m; dist++) pairsAlong(it.cells, dist, X, fn);
     }
   });
   def('parity', {
     label: 'Parity line', kind: 'line', group: 'Lines', color: '#e05b9c',
     rule: 'Adjacent digits on a magenta parity line alternate between odd and even.',
     build(it, X) { pairsAlong(it.cells, 1, X, (a, b) => (a + b) % 2 === 1); }
+  });
+  def('whisper', {
+    label: 'Whispers', kind: 'line', group: 'Lines', color: '#7d9b2c',
+    rule: p => `Adjacent digits on an olive whispers line differ by at least ${SV.param(p, 'whisper', 'diff')}.`,
+    build(it, X, p) { const d = SV.param(p, 'whisper', 'diff'); pairsAlong(it.cells, 1, X, (a, b) => Math.abs(a - b) >= d); }
+  });
+  // digits in order with a constant difference (which may be 0)
+  const sequenceOk = (vals, D) => {
+    let i = -1, j = -1;
+    for (let k = 0; k < vals.length; k++) if (vals[k]) { if (i < 0) i = k; else { j = k; break; } }
+    if (j < 0) return true;
+    const step = (vals[j] - vals[i]) / (j - i);
+    if (step !== Math.floor(step)) return false;
+    const a0 = vals[i] - i * step, last = a0 + (vals.length - 1) * step;
+    if (a0 < 1 || a0 > D || last < 1 || last > D) return false;
+    for (let k = 0; k < vals.length; k++) if (vals[k] && vals[k] !== a0 + k * step) return false;
+    return true;
+  };
+  def('sequence', {
+    label: 'Sequence line', kind: 'line', group: 'Lines', color: '#6b6bd6',
+    rule: 'Digits along an indigo sequence line go up or down by the same amount each step (or stay the same), e.g. 2-5-8 or 7-6-5.',
+    build(it, X) {
+      const c = it.cells, D = X.D;
+      for (let i = 0; i + 2 < c.length; i++) X.generic([c[i], c[i + 1], c[i + 2]], v => sequenceOk(v, D));
+      if (c.length > 3) X.generic(c, v => sequenceOk(v, D));
+    }
+  });
+  def('lockout', {
+    label: 'Lockout line', kind: 'line', group: 'Lines', color: '#5f8f86',
+    rule: p => `The digits in the diamonds at the ends of a lockout line differ by at least ${SV.param(p, 'lockout', 'diff')}. Digits on the line can't be between the two end digits, or equal to either of them.`,
+    build(it, X, p) {
+      const c = it.cells, L = c.length, m = SV.param(p, 'lockout', 'diff');
+      if (L < 2) return;
+      X.rel(c[0], c[L - 1], (a, b) => Math.abs(a - b) >= m);
+      for (let i = 1; i < L - 1; i++) { X.rel(c[0], c[i], (a, b) => a !== b); X.rel(c[L - 1], c[i], (a, b) => a !== b); }
+      if (L > 2) X.generic(c, vals => {
+        const a = vals[0], b = vals[L - 1];
+        if (!a || !b) return true;
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        for (let i = 1; i < L - 1; i++) { const v = vals[i]; if (v && v >= lo && v <= hi) return false; }
+        return true;
+      });
+    }
+  });
+  def('doublearrow', {
+    label: 'Double arrow', kind: 'line', group: 'Lines', color: '#9a9a9a',
+    rule: 'Digits along a double arrow (a line with a circle at each end) sum to the total of the two digits in its circles.',
+    build(it, X) {
+      const L = it.cells.length, D = X.D;
+      if (L < 3) return;
+      X.generic(it.cells, vals => {
+        let e = 0, eu = 0, s = 0, u = 0;
+        for (const k of [0, L - 1]) { if (vals[k]) e += vals[k]; else eu++; }
+        for (let i = 1; i < L - 1; i++) { if (vals[i]) s += vals[i]; else u++; }
+        return Math.max(e + eu, s + u) <= Math.min(e + eu * D, s + u * D);
+      });
+    }
   });
 
   // Cages / regions
@@ -275,17 +426,43 @@
     rule: 'Digits may not repeat within a blue-shaded extra region.',
     build(it, X) { X.alldiff(it.cells); }
   });
+  // The clue read aloud describes the whole cage: 1522 = "one 5 and two 2s". values: [count, digit, count, digit, …]
+  def('lookandsay', {
+    label: 'Look-and-say cage', kind: 'cage', group: 'Cages', valued: true, digitClue: 18, color: '#8a4fbf',
+    rule: 'Read the clue of a purple look-and-say cage aloud: it lists everything in the cage. E.g. 1522 means the cage holds one 5 and two 2s, and nothing else.',
+    build(it, X) {
+      const v = it.values || [];
+      if (!v.length || v.length % 2) return;
+      const need = new Array(10).fill(0);
+      for (let k = 0; k < v.length; k += 2) need[v[k + 1]] += v[k];
+      const total = need.reduce((a, b) => a + b, 0), L = it.cells.length;
+      X.generic(it.cells, vals => {
+        if (total !== L) return false;
+        const have = new Array(10).fill(0); let u = 0;
+        for (const x of vals) { if (x) { if (++have[x] > need[x]) return false; } else u++; }
+        return true;
+      });
+    }
+  });
+  // A copy of the original's digits, in the same arrangement, at each offset in it.copies.
+  def('clone', {
+    label: 'Clone', kind: 'cage', group: 'Cages', color: '#d9a441',
+    rule: 'Shaded areas of the same colour are clones: they contain the same digits in the same arrangement.',
+    build(it, X) {
+      for (const cp of SV.cloneCopies(it, X.n)) it.cells.forEach((c, k) => { if (cp[k] !== null) X.rel(c, cp[k], (a, b) => a === b); });
+    }
+  });
 
   // Dots between cells
   def('kropkiW', {
     label: 'White kropki', kind: 'edge', group: 'Dots', edgeGroup: 'kropki',
-    rule: 'Digits separated by a white dot are consecutive.',
-    build(it, X) { X.rel(it.cells[0], it.cells[1], (a, b) => Math.abs(a - b) === 1); }
+    rule: p => { const d = SV.param(p, 'kropkiW', 'diff'); return d === 1 ? 'Digits separated by a white dot are consecutive.' : `Digits separated by a white dot differ by ${d}.`; },
+    build(it, X, p) { const d = SV.param(p, 'kropkiW', 'diff'); X.rel(it.cells[0], it.cells[1], (a, b) => Math.abs(a - b) === d); }
   });
   def('kropkiB', {
     label: 'Black kropki', kind: 'edge', group: 'Dots', edgeGroup: 'kropki',
-    rule: 'Digits separated by a black dot are in a 1:2 ratio.',
-    build(it, X) { X.rel(it.cells[0], it.cells[1], (a, b) => a === 2 * b || b === 2 * a); }
+    rule: p => `Digits separated by a black dot are in a 1:${SV.param(p, 'kropkiB', 'ratio')} ratio.`,
+    build(it, X, p) { const r = SV.param(p, 'kropkiB', 'ratio'); X.rel(it.cells[0], it.cells[1], (a, b) => a === r * b || b === r * a); }
   });
   def('xvX', {
     label: 'X (sum 10)', kind: 'edge', group: 'Dots', edgeGroup: 'xv',
@@ -298,7 +475,7 @@
     build(it, X) { X.rel(it.cells[0], it.cells[1], (a, b) => a + b === 5); }
   });
   def('quad', {
-    label: 'Quadruple', kind: 'vertex', group: 'Dots', valued: true,
+    label: 'Quadruple', kind: 'vertex', group: 'Dots', valued: true, digitClue: 4,
     rule: 'Digits in a circle at an intersection appear in at least one of the four surrounding cells (as many times as listed).',
     build(it, X) {
       const need = new Array(10).fill(0);
@@ -330,6 +507,45 @@
   def('max', {
     label: 'Maximum', kind: 'cell', group: 'Cells', rule: 'A red maximum cell is larger than all of its orthogonal neighbours.',
     build(it, X) { for (const nb of X.orth(it.cells[0])) X.rel(it.cells[0], nb, (a, b) => a > b); }
+  });
+  // All the circles together: a digit in a circle says how many circles hold that digit.
+  def('circle', {
+    label: 'Counting circle', kind: 'cell', group: 'Cells',
+    rule: 'A digit in a circle says how many circles contain that digit.',
+    buildAll(items, X) {
+      const cells = [...new Set(items.map(it => it.cells[0]))], D = X.D;
+      X.generic(cells, vals => {
+        const cnt = new Array(10).fill(0); let u = 0;
+        for (const v of vals) { if (v) { if (++cnt[v] > v) return false; } else u++; }
+        // fits[s]: s more circles can be filled with digits not used yet (each one then fills exactly that many circles)
+        let need = 0;
+        const fits = [true];
+        for (let v = 1; v <= D; v++) {
+          if (cnt[v]) need += v - cnt[v];
+          else for (let s = 45; s >= v; s--) if (fits[s - v]) fits[s] = true;
+        }
+        return need <= u && !!fits[u - need];
+      });
+    }
+  });
+  // Indexers: the digit in a marked cell says where the cell's own column (row) number goes in its row (column).
+  def('colindex', {
+    label: 'Column indexer', kind: 'cell', group: 'Cells',
+    rule: 'A digit d in a red column indexer cell in column c means that c is in column d of that row.',
+    build(it, X) {
+      const n = X.n, cell = it.cells[0], r = Math.floor(cell / n), c = cell % n;
+      X.unary(cell, v => v <= n);
+      for (let j = 0; j < n; j++) if (j !== c) X.rel(cell, r * n + j, (a, b) => a !== j + 1 || b === c + 1);
+    }
+  });
+  def('rowindex', {
+    label: 'Row indexer', kind: 'cell', group: 'Cells',
+    rule: 'A digit d in a blue row indexer cell in row r means that r is in row d of that column.',
+    build(it, X) {
+      const n = X.n, cell = it.cells[0], r = Math.floor(cell / n), c = cell % n;
+      X.unary(cell, v => v <= n);
+      for (let j = 0; j < n; j++) if (j !== r) X.rel(cell, j * n + c, (a, b) => a !== j + 1 || b === r + 1);
+    }
   });
 
   // Outside clues
@@ -384,6 +600,40 @@
       });
     }
   });
+
+  def('numroom', {
+    label: 'Numbered room', kind: 'outside', group: 'Outside', valued: true,
+    rule: 'A clue N outside the grid with a dashed frame is a numbered room: if the first digit from that side is X, the X-th digit from that side is N.',
+    build(it, X) {
+      const N = it.value;
+      if (N == null) return;
+      const cells = SV.cellsOf(it, X.n), L = cells.length;
+      X.unary(cells[0], v => v <= L && (v !== 1 || N === 1));
+      for (let k = 1; k < L; k++) X.rel(cells[0], cells[k], (a, b) => a !== k + 1 || b === N);
+    }
+  });
+
+  // Cosmetics: drawn only, no rule. Fog of war: what the solver sees, not a rule either.
+  for (const [id, label, kind] of [['cosline', 'Line', 'line'], ['coscage', 'Cage', 'cage'], ['cossymbol', 'Symbol', 'cell'], ['costext', 'Text', 'cell'], ['cosbg', 'Background', 'cell']])
+    def(id, { label, kind, group: 'Cosmetics', cosmetic: true, rule: '' });
+  def('foglight', { label: 'Fog light', kind: 'cell', group: 'Fog', fog: true, rule: '' });
+  def('fogtrigger', { label: 'Fog trigger', kind: 'cage', group: 'Fog', fog: true, rule: '' });
+  // Styles for cosmetic objects. Every one also has a colour (#rrggbb).
+  SV.COS_STYLE = {
+    cosline: { width: ['medium', 'thin', 'thick'], pattern: ['solid', 'dashed', 'dotted'], ends: ['none', 'bulb', 'circles', 'arrow'] },
+    coscage: { border: ['dashed', 'solid', 'none'], fill: ['none', 'light', 'strong'] },
+    cossymbol: { shape: ['circle', 'square', 'diamond', 'triangle', 'star', 'cross', 'dot'], fill: ['solid', 'outline'], size: ['medium', 'small', 'large'] },
+    costext: { size: ['medium', 'small', 'large'] },
+    cosbg: {}
+  };
+  SV.COS_COLORS = { cosline: '#e0802a', coscage: '#333333', cossymbol: '#9b59b6', costext: '#1a1a1a', cosbg: '#ffe08a' };
+  SV.cleanCosStyle = function (type, s) {
+    s = s && typeof s === 'object' ? s : {};
+    const out = { color: /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color.toLowerCase() : SV.COS_COLORS[type] };
+    for (const [key, opts] of Object.entries(SV.COS_STYLE[type])) out[key] = opts.includes(s[key]) ? s[key] : opts[0];
+    return out;
+  };
+  SV.FOG_RULE = 'Fog: the grid is hidden under fog. Placing a correct digit clears the fog around it, and some cells may clear more.';
 
   // ---------- custom constraints ----------
   // A custom constraint is plain data stored in the puzzle (p.custom), so it travels with share
@@ -693,11 +943,21 @@
     ['antiknight', 'Anti-knight', 'Cells a knight\'s move apart cannot contain the same digit.'],
     ['nonconsec', 'Non-consecutive', 'Orthogonally adjacent cells cannot contain consecutive digits.'],
     ['disjoint', 'Disjoint groups', 'Cells in the same position within their boxes cannot contain the same digit.'],
-    ['negW', 'Negative white dots', 'All possible white dots are given: neighbours with no dot are not consecutive.'],
-    ['negB', 'Negative black dots', 'All possible black dots are given: neighbours with no dot are not in a 1:2 ratio.'],
+    ['negW', 'Negative white dots', p => {
+      const ds = SV.param(p, 'negW', 'diffs');
+      return ds.length === 1 && ds[0] === 1 ? 'All possible white dots are given: neighbours with no dot are not consecutive.'
+        : `All possible white dots are given: neighbours with no dot don't differ by ${listOr(ds)}.`;
+    }],
+    ['negB', 'Negative black dots', p => `All possible black dots are given: neighbours with no dot are not in a ${listOr(SV.param(p, 'negB', 'ratios').map(r => '1:' + r))} ratio.`],
     ['negX', 'Negative X', 'All possible X\'s are given: neighbours with no X or V do not sum to 10.'],
-    ['negV', 'Negative V', 'All possible V\'s are given: neighbours with no X or V do not sum to 5.']
+    ['negV', 'Negative V', 'All possible V\'s are given: neighbours with no X or V do not sum to 5.'],
+    ['gentropy', 'Global entropy', p => {
+      const gs = SV.param(p, 'gentropy', 'groups');
+      return gs.length === 3 ? `Every 2×2 square of cells contains a low (${gs[0].join(',')}), a middle (${gs[1].join(',')}) and a high (${gs[2].join(',')}) digit.`
+        : `Every 2×2 square of cells contains a digit from each of ${groupsText(gs)}.`;
+    }]
   ];
+  SV.globalRule = (g, p) => typeof g[2] === 'function' ? g[2](p) : g[2];
 
   // ---------- model ----------
   SV.buildModel = function (p) {
@@ -791,23 +1051,37 @@
       Object.keys(groups).forEach(k => { house(`disjoint group ${+k + 1}`); X.alldiff(groups[k]); });
     }
     if (G.negW || G.negB || G.negX || G.negV) {
-      const kro = new Set(), xv = new Set();
+      const white = new Set(), black = new Set(), xv = new Set();
       for (const it of p.items) {
         const t = T[it.type]; if (!t || t.kind !== 'edge' || t.custom) continue;
         const key = Math.min(...it.cells) + '-' + Math.max(...it.cells);
-        (t.edgeGroup === 'kropki' ? kro : xv).add(key);
+        (it.type === 'kropkiW' ? white : it.type === 'kropkiB' ? black : xv).add(key);
       }
+      // a dot of one colour can also lift the other colour's negative rule from its pair (both do by default)
+      const wOver = SV.param(p, 'kropkiW', 'override'), bOver = SV.param(p, 'kropkiB', 'override');
+      const diffs = SV.param(p, 'negW', 'diffs'), ratios = SV.param(p, 'negB', 'ratios');
       for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) for (const [dr, dc] of [[0, 1], [1, 0]]) {
         if (!inside(r + dr, c + dc)) continue;
         const a = r * n + c, b = (r + dr) * n + c + dc, key = a + '-' + b;
-        if (!kro.has(key)) {
-          if (G.negW) { rule('negW'); X.rel(a, b, (x, y) => Math.abs(x - y) !== 1); }
-          if (G.negB) { rule('negB'); X.rel(a, b, (x, y) => x !== 2 * y && y !== 2 * x); }
-        }
+        if (G.negW && diffs.length && !white.has(key) && !(bOver && black.has(key))) { rule('negW'); X.rel(a, b, (x, y) => !diffs.includes(Math.abs(x - y))); }
+        if (G.negB && ratios.length && !black.has(key) && !(wOver && white.has(key))) { rule('negB'); X.rel(a, b, (x, y) => !ratios.some(q => x === q * y || y === q * x)); }
         if (!xv.has(key)) {
           if (G.negX) { rule('negX'); X.rel(a, b, (x, y) => x + y !== 10); }
           if (G.negV) { rule('negV'); X.rel(a, b, (x, y) => x + y !== 5); }
         }
+      }
+    }
+    if (G.gentropy) {
+      // every 2×2 square needs a digit from each group: groups not yet seen must fit in its empty cells
+      const gi = groupIndex(SV.param(p, 'gentropy', 'groups')), K = Math.max(...gi) + 1;
+      rule('gentropy');
+      for (let r = 0; r + 1 < n; r++) for (let c = 0; c + 1 < n; c++) {
+        const a = r * n + c;
+        X.generic([a, a + 1, a + n, a + n + 1], vals => {
+          let seen = 0, u = 0;
+          for (const v of vals) { if (v) { if (gi[v] >= 0) seen |= 1 << gi[v]; } else u++; }
+          return K - POP[seen << 1] <= u;
+        });
       }
     }
     for (const id of Object.keys(G)) {
@@ -815,6 +1089,12 @@
       if (G[id] && t && t.custom && t.kind === 'global') { SRC = { kind: 'global', id, name: t.label }; t.buildGlobal(X, p); }
     }
     p.items.forEach((it, ix) => { const t = T[it.type]; SRC = { kind: 'item', ix, it }; if (t && t.build) t.build(it, X, p); });
+    // types whose objects make one rule together (counting circles)
+    for (const id of Object.keys(T)) {
+      if (!T[id].buildAll) continue;
+      const its = p.items.filter(it => it.type === id);
+      if (its.length) { SRC = { kind: 'global', id, name: T[id].label + 's' }; T[id].buildAll(its, X, p); }
+    }
     for (let i = 0; i < N; i++) M.cellCons.push([]);
     M.cons.forEach((con, ci) => { for (const c of con.cells) M.cellCons[c].push(ci); });
     M.inQ = new Uint8Array(M.cons.length);
@@ -1071,7 +1351,7 @@
   function itemName(it, n) {
     const t = T[it.type], cells = SV.cellsOf(it, n), nm = i => SV.cellName(i, n);
     let v = '';
-    if (t.valued) v = it.type === 'quad' ? ' ' + (it.values || []).join('') : it.value != null && it.value !== '' ? ' ' + it.value : '';
+    if (t.valued) v = t.digitClue ? ' ' + (it.values || []).join('') : it.value != null && it.value !== '' ? ' ' + it.value : '';
     if (t.kind === 'line' || t.kind === 'edge') return `${t.label}${v} ${nm(cells[0])}–${nm(cells[cells.length - 1])}`;
     if (t.kind === 'outside') {
       const [r] = it.o;
@@ -1325,7 +1605,7 @@
   }
   let solCache = { key: null, sol: null };
   function uniqueSolution(p, deadline) {
-    const key = JSON.stringify([p.size, p.digits, p.squish, p.regions, p.givens, p.global, p.items]);
+    const key = JSON.stringify([p.size, p.digits, p.squish, p.regions, p.givens, p.global, p.params, p.items, p.custom]);
     if (solCache.key === key) return solCache.sol;
     const M = SV.buildModel(p), cand = SV.initialCand(M, p, null);
     let sol = null;
@@ -1446,14 +1726,16 @@
       const hasRegions = p.regions.some(r => r >= 0);
       out.push(`Normal sudoku rules apply: place the digits 1–${D} once each in every row, column${hasRegions ? ' and ' + (SV.BOX[n] && JSON.stringify(p.regions) === JSON.stringify(SV.defaultRegions(n)) ? 'box' : 'bold region') : ''}.`);
     }
-    for (const [k, , txt] of SV.GLOBALS) if (p.global && p.global[k]) out.push(txt);
+    for (const g of SV.GLOBALS) if (p.global && p.global[g[0]]) out.push(SV.globalRule(g, p));
     for (const id of Object.keys(T)) if (T[id].custom && T[id].kind === 'global' && p.global && p.global[id]) out.push(T[id].rule);
     const used = new Set(p.items.map(i => i.type));
     for (const id of Object.keys(T)) if (used.has(id)) {
-      let r = T[id].rule;
+      let r = SV.ruleOf(id, p);
+      if (!r) continue;
       if (id === 'sandwich') r = r.replace('lowest and highest digit', `1 and the ${D}`);
       out.push(r);
     }
+    if (used.has('foglight') || used.has('fogtrigger')) out.push(SV.FOG_RULE);
     return out.join('\n');
   };
 
