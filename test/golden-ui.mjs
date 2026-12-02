@@ -458,6 +458,7 @@ await browser.close();
 server.close();
 
 // ---------- compare ----------
+if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify(results));
 if (update) {
   if (only) { const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}; Object.assign(old, results); fs.writeFileSync(file, JSON.stringify(old)); }
   else { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(results)); }

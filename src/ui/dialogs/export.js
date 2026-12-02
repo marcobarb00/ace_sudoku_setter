@@ -1,0 +1,122 @@
+// The export dialog: the .json file, a SudokuPad link (and its short link), and a Logic Masters entry.
+import { app, n } from '../state.js';
+import { $, esc, copyFrom, download, downloadJSON } from '../dom.js';
+import { fogIsStandard } from '../../constraints/cosmetics.js';
+import { sudokuPadUrl, isSudokuPadUrl, puzzleSig, shortLinkState } from '../../export/sudokupad.js';
+import { lmdHtml, solutionCode } from '../../export/logicmasters.js';
+import { puzzlePng } from '../../export/png.js';
+import { exCh } from '../solver-client.js';
+import { save } from '../persist.js';
+import { fogOn } from '../board.js';
+
+const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0 };
+export const fileBase = () => (app.P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'puzzle';
+
+function openExport() {
+  $('exportText').value = JSON.stringify(app.P);
+  ex.png = null;
+  const N = n(), opts = ['<option value="">nothing more</option>'];
+  const lines = [];
+  for (let k = 1; k <= N; k++) lines.push(`<option value="r${k}">row ${k}</option>`);
+  for (let k = 1; k <= N; k++) lines.push(`<option value="c${k}">column ${k}</option>`);
+  $('lmCodeA').innerHTML = lines.join(''); $('lmCodeB').innerHTML = opts.concat(lines).join('');
+  $('lmCodeA').value = 'r' + Math.ceil(N / 2); $('lmCodeB').value = '';
+  $('dlgExport').showModal();
+  exportTab(ex.tab);
+}
+function exportTab(t) {
+  ex.tab = t;
+  document.querySelectorAll('#expTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  document.querySelectorAll('#dlgExport [data-pane]').forEach(el => { el.hidden = el.dataset.pane !== t; });
+  if (t === 'spad') refreshSpad();
+  if (t === 'lmd') { refreshLmdImage(); refreshLmd(); }
+  if (t !== 'json') showShort();
+}
+// The solution is worked out once per version of the puzzle: SudokuPad checks it, Logic Masters needs a code from it.
+async function exportSolution() {
+  const key = JSON.stringify(app.P);
+  if (ex.solKey === key && ex.sol) return ex.sol;
+  ex.solKey = key; ex.sol = null;
+  const r = await exCh.run('solve', { timeLimit: 20000 }, null);
+  if (r.cancelled) return null;
+  const sol = r.error ? { error: r.error } : { solution: r.solution, unique: r.count === 1 && !r.timedOut, count: r.count, timedOut: r.timedOut };
+  if (ex.solKey === key) ex.sol = sol;
+  return sol;
+}
+const solNote = (s, ok) => !s ? 'Checking the solution…'
+  : s.error ? `<span class="bad">Solver error: ${esc(s.error)}</span>`
+  : s.unique ? `<span class="ok">✓</span> ${ok}`
+  : s.timedOut ? '<span class="bad">The solver timed out, so uniqueness is unknown.</span>'
+  : s.count === 0 ? '<span class="bad">The puzzle has no solution.</span>'
+  : '<span class="bad">The puzzle has more than one solution.</span>';
+const spadUrl = s => sudokuPadUrl(app.P, app.reg, { solution: s && s.unique ? s.solution : null });
+
+// SudokuPad clears fog in the 3×3 area around a correct digit, and only knows which digits are correct from the solution
+function spadFogNote(s) {
+  if (!fogOn()) return '';
+  return (s && !s.unique ? ' <span class="bad">Fog needs a unique solution, so SudokuPad won\'t clear it.</span>' : '') +
+    (fogIsStandard(app.P) ? '' : ' <span class="bad">SudokuPad always clears the 3×3 area around a correct digit, so its fog clears differently from your setting.</span>');
+}
+async function refreshSpad() {
+  $('spUrl').value = spadUrl(null); $('spMsg').innerHTML = solNote(null);
+  const s = await exportSolution();
+  if (!s || ex.tab !== 'spad') return;
+  $('spUrl').value = spadUrl(s);
+  $('spMsg').innerHTML = solNote(s, 'Unique solution: SudokuPad will tell solvers when they have solved it.') +
+    (s.unique ? '' : ' The link works, but SudokuPad won\'t check the answer.') + spadFogNote(s);
+}
+// A short link is kept with the puzzle along with the fingerprint of the puzzle it was made for:
+// after an edit it would open the old version, so it is flagged and the Logic Masters text uses the long link.
+function showShort(msg) {
+  const P = app.P, stt = shortLinkState(P);
+  if (document.activeElement !== $('spShort')) $('spShort').value = P.spLink ? P.spLink.url : '';
+  $('spShortMsg').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> Short link for the puzzle as it is now.'
+    : stt === 'stale' ? '<span class="bad">You have changed the puzzle since this short link was made, so it opens the old version. Make a new one in SudokuPad and paste it here.</span>' : '');
+  $('lmLinkNote').innerHTML = msg || (stt === 'ok' ? '<span class="ok">✓</span> The text links to the short link.'
+    : stt === 'stale' ? '<span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
+    : 'The text uses the long link. To use a short one, paste it in the SudokuPad tab.');
+}
+
+async function refreshLmdImage() {
+  const size = +$('lmSize').value;
+  if (ex.png && ex.pngSize === size) return;
+  ex.pngSize = size;
+  const blob = await puzzlePng(app.P, app.reg, size);
+  if (ex.pngSize !== size) return;
+  if (ex.pngUrl) URL.revokeObjectURL(ex.pngUrl);
+  ex.png = blob; ex.pngUrl = URL.createObjectURL(blob);
+  $('lmImg').src = ex.pngUrl;
+  const im = new Image(); im.onload = () => { $('lmImgInfo').textContent = `${im.width} × ${im.height} px, PNG`; }; im.src = ex.pngUrl;
+}
+async function refreshLmd() {
+  const P = app.P, s = ex.solKey === JSON.stringify(P) ? ex.sol : null;
+  $('lmTitle').value = P.title || '';
+  const link = shortLinkState(P) === 'ok' ? P.spLink.url : spadUrl(s);
+  $('lmHtml').value = lmdHtml(P, app.reg, { imageId: $('lmImgId').value, link: $('lmLink').checked ? link : '' });
+  $('lmMsg').innerHTML = solNote(s, 'Unique solution.') + (s && !s.unique ? ' Logic Masters expects exactly one solution.' : '') +
+    (s && s.timedOut && s.solution ? ' The code below is from the solution it found.' : '');
+  const parts = [$('lmCodeA').value, $('lmCodeB').value].filter(Boolean);
+  // no code for a puzzle with several solutions: it would only match one of them
+  const code = s && s.solution && (s.unique || s.timedOut) ? solutionCode(s.solution, n(), parts) : null;
+  $('lmCode').value = code ? code.code : ''; $('lmCodeEn').value = code ? code.en : ''; $('lmCodeDe').value = code ? code.de : '';
+  if (!s) { const r = await exportSolution(); if (r && ex.tab === 'lmd') refreshLmd(); }
+}
+
+export function initExport() {
+  $('btnExport').onclick = openExport;
+  document.querySelectorAll('#expTabs button').forEach(b => { b.onclick = () => exportTab(b.dataset.t); });
+  $('spShort').addEventListener('input', () => {
+    const P = app.P, v = $('spShort').value.trim();
+    if (v && !isSudokuPadUrl(v)) return showShort('<span class="bad">That isn\'t a SudokuPad link: it should start with https://sudokupad.app/</span>');
+    if (v) P.spLink = { url: v, sig: puzzleSig(P) }; else delete P.spLink;
+    save(); showShort();
+  });
+  $('spCopy').onclick = () => copyFrom($('spCopy'), $('spUrl').value, $('spUrl'));
+  $('spOpen').onclick = () => window.open($('spUrl').value, '_blank', 'noopener');
+  $('lmSize').onchange = refreshLmdImage;
+  $('lmPng').onclick = async () => { await refreshLmdImage(); download(ex.png, fileBase() + '.png'); };
+  for (const id of ['lmImgId', 'lmLink', 'lmCodeA', 'lmCodeB']) $(id).addEventListener(id === 'lmImgId' ? 'input' : 'change', refreshLmd);
+  document.querySelectorAll('#dlgExport [data-copy]').forEach(b => { b.onclick = () => copyFrom(b, $(b.dataset.copy).value, $(b.dataset.copy)); });
+  $('btnExpCopy').onclick = () => copyFrom($('btnExpCopy'), $('exportText').value, $('exportText'));
+  $('btnExpDl').onclick = () => downloadJSON(app.P, fileBase() + '.acesudoku.json');
+}

@@ -31,12 +31,13 @@ export function cleanParam(spec, v) {
   }
   return undefined;
 }
+// Keeps the stored order, so a puzzle cleaned again is unchanged (its fingerprint too, see export/sudokupad.js).
 export function cleanParams(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
-  for (const [id, specs] of Object.entries(PARAMS)) {
-    const r = raw[id];
-    if (!r || typeof r !== 'object') continue;
+  for (const id of Object.keys(raw)) {
+    const specs = PARAMS[id], r = raw[id];
+    if (!specs || !r || typeof r !== 'object') continue;
     for (const spec of specs) {
       const v = cleanParam(spec, r[spec.key]);
       if (v !== undefined) (out[id] = out[id] || {})[spec.key] = v;
