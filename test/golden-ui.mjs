@@ -30,7 +30,9 @@ await new Promise(r => server.listen(0, r));
 const BASE = `http://localhost:${server.address().port}/`;
 
 // ---------- helpers ----------
+// runs of spaces and tabs count as one: indentation inside HTML templates is not significant
 const norm = s => String(s == null ? '' : s)
+  .replace(/[ \t]+/g, ' ')
   .replace(/\bc[0-9a-z]{12}\b/g, 'cID')                    // ids of constraints made in the builder
   .replace(/\d+ ms\b/g, 'N ms')
   .replace(/\b\d\d:\d\d\b/g, 'MM:SS')
