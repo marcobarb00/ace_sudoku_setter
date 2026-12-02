@@ -1,0 +1,12 @@
+{
+  "name": "ace-sudoku-setter",
+  "private": true,
+  "type": "module",
+  "description": "Set and solve variant sudoku in the browser. No build step: the page loads src/ as ES modules.",
+  "scripts": {
+    "test": "node test/golden-engine.mjs && node test/golden-ui.mjs",
+    "test:engine": "node test/golden-engine.mjs",
+    "test:ui": "node test/golden-ui.mjs",
+    "serve": "python3 -m http.server"
+  }
+}

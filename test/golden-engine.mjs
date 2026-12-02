@@ -12,9 +12,6 @@ const file = path.join(here, 'golden', 'engine.json');
 const update = process.argv.includes('--update');
 const only = process.argv.find(a => a.startsWith('--only='));
 
-const LINE_W = { thermo: .3, slowthermo: .3, renban: .3, nabner: .3, gwhisper: .2, dwhisper: .2, whisper: .2, palindrome: .2, zipper: .2,
-  entropic: .2, modular: .2, parity: .12, regionsum: .12, sequence: .15, lockout: .12, between: .08, arrow: .05, doublearrow: .05 };
-const CW = { thin: .1, medium: .22, thick: .3 };
 const clone = x => JSON.parse(JSON.stringify(x));
 const noMs = r => { const o = clone(r); delete o.ms; return o; };
 
@@ -52,10 +49,11 @@ function record(fx) {
     out.conflictsSolved = E.conflicts(clone(p), solve.solution);
     out.solutionCode = E.solutionCode(solve.solution, p.size, ['r1', 'c' + p.size]);
   }
-  const sol = solve.count === 1 ? solve.solution : null;
-  out.scl = E.toSCL(clone(p), { lineW: LINE_W, customWidth: CW, solution: sol });
-  out.spad = E.sudokuPadUrl(clone(p), { lineW: LINE_W, customWidth: CW, solution: sol });
-  out.lmd = E.lmdHtml(clone(p), { imageId: 'abc123', link: 'https://sudokupad.app/x' });
+  // exports get the puzzle as the page has it: custom definitions cleaned
+  const sol = solve.count === 1 ? solve.solution : null, pc = Object.assign(clone(p), { custom: p.custom.map(E.cleanCustom).filter(Boolean) });
+  out.scl = E.toSCL(clone(pc), { solution: sol });
+  out.spad = E.sudokuPadUrl(clone(pc), { solution: sol });
+  out.lmd = E.lmdHtml(clone(pc), { imageId: 'abc123', link: 'https://sudokupad.app/x' });
   out.sig = E.puzzleSig(clone(p));
   out._ms = Date.now() - t0;
   return clone(out);   // plain objects: some come from another realm (vm)
