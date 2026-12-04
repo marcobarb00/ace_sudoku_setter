@@ -1,10 +1,12 @@
 // The text parts of an entry for the Logic Masters puzzle portal (the image is drawn by render/puzzle-svg.js).
 import { esc } from '../core/text.js';
 import { rulesOf } from '../core/rules.js';
+import { ruleLines, lineHtml } from '../core/richtext.js';
 
-// The puzzle text, in the HTML the portal expects: paragraphs, the uploaded image as <img:ID>, and a link to solve online.
+// The puzzle text, in the HTML the portal expects: a paragraph per line (a blank line as a line break), the uploaded
+// image as <img:ID>, and a link to solve online.
 export function lmdHtml(P, reg, { imageId, link }) {
-  const lines = rulesOf(P, reg).split(/\n+/).map(s => s.trim()).filter(Boolean).map(s => '<p>' + esc(s));
+  const lines = ruleLines(rulesOf(P, reg)).map(s => s.replace(/^\u200b/, '')).map(s => s ? '<p>' + lineHtml(s).replace(/ target="_blank" rel="noopener"/g, '') : '<br>');
   lines.push('<div style="clear:both;text-align:center">', `<img:${(imageId || '').trim() || 'xxxxxx'}>`, '</div>');
   if (link) lines.push(`<p>Solve online: <a href="${esc(link)}">SudokuPad</a>`);
   return lines.join('\n');

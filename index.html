@@ -84,10 +84,8 @@
     <section id="toolHelp" class="help"></section>
     <section id="metaSet">
       <h3>Puzzle</h3>
-      <input id="inTitle" placeholder="Title" autocomplete="off">
-      <input id="inAuthor" placeholder="Author" autocomplete="off">
-      <div class="lbl">Rules <button id="btnAutoRules" class="mini" title="Fill with auto-generated rules">Auto-fill</button></div>
-      <textarea id="inRules" rows="7" placeholder="Leave empty to use the auto-generated rules (shown when solving)."></textarea>
+      <div id="metaSum" class="metasum"></div>
+      <button id="btnInfo" class="wide" title="Edit the title, author, rules text and the messages SudokuPad shows">Title, author &amp; rules…</button>
     </section>
     <section id="rulesView" hidden>
       <h3>Rules</h3>
@@ -136,6 +134,50 @@
     <p class="muted">Anyone with this link opens the puzzle in solving mode. The whole puzzle is stored in the link itself.</p>
     <input id="shareUrl" readonly>
     <div class="row end"><button type="button" id="btnCopy" class="accent">Copy</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgInfo" class="xwide">
+  <form method="dialog">
+    <h3>Title, author and rules</h3>
+    <div class="infogrid">
+      <div class="infoedit">
+        <div class="row2">
+          <label>Title<input id="inTitle" autocomplete="off"></label>
+          <label>Author<input id="inAuthor" autocomplete="off"></label>
+        </div>
+        <div class="lbl">Rules <button type="button" id="btnAutoRules" class="mini" title="Replace the text with the rules made from the puzzle (Ctrl+Z in the text brings yours back)">Insert automatic rules</button></div>
+        <div class="rtbar" id="rtBar">
+          <button type="button" data-rt="bold" title="Bold (Ctrl+B): the selected letters become bold Unicode letters, the only bold SudokuPad shows. Accented letters stay plain."><b>B</b></button>
+          <button type="button" data-rt="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+          <button type="button" data-rt="bolditalic" title="Bold italic"><b><i>BI</i></b></button>
+          <button type="button" data-rt="plain" title="Plain letters again">Aa</button>
+          <span class="sep"></span>
+          <button type="button" data-rt="bullet" title="Bulleted list (again to remove)">• List</button>
+          <button type="button" data-rt="number" title="Numbered list (again to remove)">1. List</button>
+          <button type="button" data-rt="circled" title="List numbered ① ② ③ (again to remove)">① List</button>
+          <button type="button" data-rt="indent" title="Indent the selected lines (SudokuPad ignores ordinary spaces at the start of a line)">⇥</button>
+          <button type="button" data-rt="outdent" title="Remove the indent">⇤</button>
+          <span class="sep"></span>
+          <select id="rtDivider" title="A divider line between parts of the text"></select>
+          <select id="rtSymbol" title="Insert a symbol"></select>
+          <button type="button" data-rt="link" title="A link (SudokuPad only makes links to sudokupad.app clickable)">Link</button>
+        </div>
+        <textarea id="inRules" rows="14" placeholder="Leave empty to use the automatic rules. Blank lines show as blank lines in SudokuPad."></textarea>
+        <h4>Messages in SudokuPad</h4>
+        <label>When the solver finishes the puzzle<input id="inMsgOk" maxlength="500" autocomplete="off" placeholder="You solved the puzzle! The solution is correct."></label>
+        <label>When the grid is full but wrong<input id="inMsgBad" maxlength="500" autocomplete="off" placeholder="Darn, that's not the solution! Did you miss some rules?"></label>
+        <p class="muted small">SudokuPad shows these only when it can check the answer, so the puzzle needs a unique solution. Leave empty for SudokuPad's own messages.</p>
+      </div>
+      <div class="infoprev">
+        <h4>Preview: how SudokuPad shows it</h4>
+        <div class="sphead"><b id="pvTitle"></b> <span id="pvAuthor"></span></div>
+        <div class="sprules" id="pvRules"></div>
+        <div id="pvNotes" class="pvnotes"></div>
+        <div class="spmsg"><div class="spmsgt">🎉 Yey, Congrats! 🎉</div><div id="pvMsg"></div></div>
+      </div>
+    </div>
+    <div class="row end"><button value="close" class="accent">Done</button></div>
   </form>
 </dialog>
 

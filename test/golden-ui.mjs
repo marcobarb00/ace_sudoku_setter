@@ -289,9 +289,11 @@ await scenario('setting', async () => {
   await S('undo x3');
   await page.keyboard.press('Control+y'); await page.keyboard.press('Control+Shift+z');
   await S('redo x2');
+  await page.click('#btnInfo');
   await page.fill('#inTitle', 'My puzzle'); await page.fill('#inAuthor', 'Me'); await page.click('#btnAutoRules');
-  await S('meta');
-  await page.fill('#inRules', 'Own rules');
+  await S('meta', ['metaSum', 'pvRules']);
+  await page.fill('#inRules', 'Own rules\n\n• with a list');
+  await page.click('#dlgInfo button[value="close"]');
   await page.reload(); await S('after reload', ['tools', 'globals']);
 });
 

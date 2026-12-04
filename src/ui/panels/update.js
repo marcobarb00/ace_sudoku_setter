@@ -4,6 +4,8 @@ import { app, n, tdef, toolKind } from '../state.js';
 import { $, esc, out } from '../dom.js';
 import { KIND_HELP } from '../../constraints/kinds.js';
 import { rulesOf } from '../../core/rules.js';
+import { lineHtml } from '../../core/richtext.js';
+import { updateMetaSum } from '../dialogs/info.js';
 import { cellName } from '../../core/geometry.js';
 import { libLoad, libSave } from '../persist.js';
 import { commit } from '../history.js';
@@ -30,7 +32,11 @@ export function updatePanels() {
   }
   document.querySelectorAll('#tools .tool[data-tool]').forEach(b => { const t = reg.get(b.dataset.tool); if (t && !t.custom) b.title = reg.ruleOf(t.id, P) || t.label; });
   $('inTitle').value = P.title; $('inAuthor').value = P.author; $('inRules').value = P.rules;
-  $('rulesText').innerHTML = rulesOf(P, reg).split(/\n+/).map(l => `<p>${esc(l)}</p>`).join('');
+  $('inMsgOk').value = P.msgCorrect || ''; $('inMsgBad').value = P.msgIncorrect || '';
+  updateMetaSum();
+  // the rules as solvers see them: a paragraph per line, a blank line as a gap, [text](link) as a link
+  const lines = rulesOf(P, reg).replace(/^\s*\n|\s+$/g, '').split('\n');
+  $('rulesText').innerHTML = lines.map(l => l.trim() ? `<p>${lineHtml(l)}</p>` : '<p class="gap"></p>').join('');
   // tool help + selected item
   const th = $('toolHelp'), ip = $('itemPanel');
   if (set) toolHelp(th); else th.hidden = true;

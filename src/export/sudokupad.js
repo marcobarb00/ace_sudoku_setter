@@ -4,6 +4,7 @@
 import { lzBase64 } from './lz.js';
 import { gridTypeOf } from '../core/grid-types.js';
 import { rulesOf } from '../core/rules.js';
+import { ruleLines } from '../core/richtext.js';
 import { isSudokuPadUrl } from '../core/puzzle.js';
 
 export { isSudokuPadUrl };
@@ -64,10 +65,13 @@ export function toSCL(P, reg, opts = {}) {
   const meta = (k, v) => { if (v) out.cages.push({ value: k + ': ' + v }); };
   for (let r = 0; r < N; r++) out.cells.push(Array.from({ length: N }, (_, c) => P.givens[r * N + c] ? { value: P.givens[r * N + c] } : {}));
   gridTypeOf(P).toSCL(P, b);
-  // metadata: title, author, one entry per rules paragraph, and the solution
+  // metadata: title, author, one entry per line of the rules (blank lines too), the messages SudokuPad shows when
+  // the grid is full (right or wrong), and the solution
   meta('title', P.title);
   meta('author', P.author);
-  for (const para of rulesOf(P, reg).split(/\n+/).map(s => s.trim()).filter(Boolean)) meta('rules', para);
+  for (const line of ruleLines(rulesOf(P, reg))) meta('rules', line);
+  meta('msgcorrect', (P.msgCorrect || '').trim());
+  meta('msgincorrect', (P.msgIncorrect || '').trim());
   if (opts.solution) meta('solution', opts.solution.join(''));
   // global rules: drawn (diagonals), or named where SudokuPad knows them; the others are in the rules text
   const on = reg.types().filter(t => t.kind === 'global' && !t.custom && G[t.id]);

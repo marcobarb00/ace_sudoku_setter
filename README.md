@@ -83,6 +83,18 @@ Some constraints have settings that apply to all of their objects in the puzzle.
 
 With **Fog light** and **Fog trigger** objects in the puzzle, the grid starts under fog while solving. A correct digit clears its cell and, by default, its 3×3 neighbourhood (the tool's settings choose orthogonal neighbours, diagonal neighbours and knight's-move cells). Givens count as correct digits, fog lights start clear, and a trigger cell clears its own area instead of its neighbours. Givens and drawn clues under fog stay hidden; outside clues stay visible. Since "correct" means "matches the solution", fog needs a unique solution: the app works it out when you switch to solving. While setting, choosing a fog tool shades where the fog starts. The solver ignores fog.
 
+### Title, author and rules
+
+**Title, author & rules…** (right panel, while setting) opens an editor for the text solvers see. Leave the rules empty to use the automatic ones, or start from them with **Insert automatic rules**. SudokuPad shows the rules as plain text, without HTML or markdown, so the toolbar only offers what survives the trip:
+
+- **B**, **I**, **BI** (Ctrl+B, Ctrl+I, Ctrl+Shift+B/I): bold and italic made of Unicode letters, the only kind SudokuPad shows. **Aa** turns them plain again. Accented letters have no bold or italic form and stay plain.
+- Blank lines, divider lines, bulleted and numbered lists, and **⇥ / ⇤** indents (SudokuPad ignores ordinary spaces at the start of a line, so indents use non-breaking spaces).
+- Symbols: arrows, maths, marks, coloured squares and circles (handy for naming coloured lines), shapes.
+- **Link**: `[text](https://sudokupad.app/…)`. SudokuPad only makes links to sudokupad.app clickable; others show as plain text.
+- Messages SudokuPad shows when the grid is full: one when it's right, one when it's wrong. SudokuPad only checks the answer of a puzzle with a unique solution. The app shows them too when you solve here.
+
+The preview shows the text as SudokuPad will, and warns about anything SudokuPad would drop. Closing the editor makes all its changes one undo step.
+
 ### Custom constraints
 
 Under **Custom** in the tool palette, **+ New…** opens a builder where you make your own drawn constraint without writing code (global rules have their own button, below):
@@ -150,7 +162,7 @@ No build step and no dependencies: `index.html` loads `src/ui/main.js` as an ES 
 
 | Folder | Contents |
 |---|---|
-| `src/core/` | the puzzle format and its cleaning (`puzzle.js`), grid types (`grid-types.js`: classic, Squishdoku), settings (`params.js`), rules text, bitmasks and geometry |
+| `src/core/` | the puzzle format and its cleaning (`puzzle.js`), grid types (`grid-types.js`: classic, Squishdoku), settings (`params.js`), rules text and its formatting (`richtext.js`), bitmasks and geometry |
 | `src/constraints/` | one descriptor per constraint, by family (`lines.js`, `cages.js`, `dots.js`, `cells.js`, `outside.js`, `cosmetics.js`, `globals.js`), what each kind of shape has in common (`kinds.js`), the registry (`registry.js`), and custom constraints (`custom/`: the formula language, definitions, their look) |
 | `src/solver/` | the model built from the descriptors, propagation, search, and the operations the worker runs (`ops.js`) |
 | `src/logic/` | the step-by-step solver for hints and the solve path: the position (`state.js`), the engine and the techniques (`techniques/`) |

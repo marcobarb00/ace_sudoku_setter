@@ -119,6 +119,7 @@ function solveKey(e, digit, shift, action) {
 function onKey(e) {
   const st = app.st, tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (e.target.closest && e.target.closest('dialog[open]')) return;   // keys in a dialog are the dialog's
   if (frozen()) return;
   const solving = st.mode === 'solve', action = actionFor(e, solving), k = e.key;
   if (action === 'undo') { e.preventDefault(); undo(); return; }

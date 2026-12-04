@@ -3,12 +3,10 @@ import '../constraints/index.js';
 import { app, tdef, fixSol, blankSol, NC } from './state.js';
 import { $, ask } from './dom.js';
 import { normalize } from '../core/puzzle.js';
-import { autoRules } from '../core/rules.js';
 import { Registry } from '../constraints/registry.js';
-import { save, loadSaved } from './persist.js';
+import { loadSaved } from './persist.js';
 import { commit, undo, redo } from './history.js';
 import { puzzleChanged, solveChanged, setMode } from './actions.js';
-import { render } from './board.js';
 import { initPointer } from './pointer.js';
 import { initKeyboard } from './keyboard.js';
 import { initEntry, buildNumpad } from './entry.js';
@@ -20,6 +18,7 @@ import { initLibrary } from './dialogs/library.js';
 import { initAI } from './dialogs/ai.js';
 import { initExport } from './dialogs/export.js';
 import { initPuzzleDialogs, loadFromHash } from './dialogs/puzzle.js';
+import { initInfo } from './dialogs/info.js';
 
 function initHeader() {
   const st = app.st;
@@ -32,14 +31,10 @@ function initHeader() {
     if (!(await ask('Clear all your digits, marks and colours and restart the timer?'))) return;
     setPaused(false); commit(); st.sol = blankSol(app.P.size); st.timer = { acc: 0, since: 0, running: false }; st.solved = false; timerRun(true); solveChanged();
   };
-  $('inTitle').oninput = e => { app.P.title = e.target.value; save(); render(); };
-  $('inAuthor').oninput = e => { app.P.author = e.target.value; save(); render(); };
-  $('inRules').oninput = e => { app.P.rules = e.target.value; save(); };
-  $('btnAutoRules').onclick = () => { app.P.rules = autoRules(app.P, app.reg); $('inRules').value = app.P.rules; save(); };
 }
 
 initPointer(); initKeyboard(); initEntry(); initTimer(); initHelp(); initHeader();
-initLibrary(); initAI(); initExport(); initPuzzleDialogs();
+initLibrary(); initAI(); initExport(); initPuzzleDialogs(); initInfo();
 buildTools(); buildGlobals(); buildNumpad();
 (async () => {
   if (!(await loadFromHash())) {
