@@ -8,15 +8,15 @@ It's plain HTML and JavaScript: no build step, no dependencies, no server.
 
 ## Running it locally
 
-Clone the repo and open `index.html` in a browser. That's enough for everything to work.
-
-The solver normally runs in a background Web Worker, but browsers block workers on `file://` pages, so when opened directly it falls back to the main thread and long searches can briefly freeze the page. To avoid that, serve the folder over HTTP with any static server, for example:
+The page loads its code as ES modules, which browsers only allow over HTTP, so serve the folder with any static server, for example:
 
 ```sh
 python -m http.server
 ```
 
-then open http://localhost:8000.
+then open http://localhost:8000. Opening `index.html` straight from disk (a `file://` page) doesn't work.
+
+The solver runs in a background Web Worker; if a browser can't start it, the page runs the solver itself and long searches can briefly freeze it.
 
 ## Setting a puzzle
 
@@ -146,23 +146,41 @@ Steps are tried easiest first, starting again from the top after each one: naked
 
 ## Project layout
 
-| File | Contents |
+No build step and no dependencies: `index.html` loads `src/ui/main.js` as an ES module, and the solver runs `src/worker.js` in a module worker.
+
+| Folder | Contents |
 |---|---|
-| `index.html` | page markup |
-| `style.css` | styles |
-| `app.js` | UI: drawing, tools, input, solve mode, sharing |
-| `export.js` | SudokuPad links and the Logic Masters puzzle text and solution code |
-| `constraints.js` | constraint definitions and the solver |
-| `worker.js` | runs the solver in a background thread |
+| `src/core/` | the puzzle format and its cleaning (`puzzle.js`), grid types (`grid-types.js`: classic, Squishdoku), settings (`params.js`), rules text, bitmasks and geometry |
+| `src/constraints/` | one descriptor per constraint, by family (`lines.js`, `cages.js`, `dots.js`, `cells.js`, `outside.js`, `cosmetics.js`, `globals.js`), what each kind of shape has in common (`kinds.js`), the registry (`registry.js`), and custom constraints (`custom/`: the formula language, definitions, their look) |
+| `src/solver/` | the model built from the descriptors, propagation, search, and the operations the worker runs (`ops.js`) |
+| `src/logic/` | the step-by-step solver for hints and the solve path: the position (`state.js`), the engine and the techniques (`techniques/`) |
+| `src/render/` | drawing the puzzle as SVG (the board and the exported image), tool icons |
+| `src/export/` | SudokuPad links, Logic Masters text, share links, PNG |
+| `src/ui/` | the page: state, undo, autosave, the board, pointer and keyboard input (`keymap.js` holds the shortcuts), entry, timer, computer help, the side panels (`panels/`) and the dialogs (`dialogs/`) |
+| `test/` | golden tests of the engine and of the page (see `test/README.md`) |
+
+Run the tests with `npm test` (Node 20+; the page test uses Playwright's Chromium).
 
 ## Adding a constraint
 
-Every rule lives in `constraints.js` as one `def(...)` entry: a label, how it's drawn (`kind`: line / cage / edge / cell / vertex / outside) and a `build` function that expresses the rule with three primitives:
+A constraint is one descriptor object in the family file of its shape, e.g. `src/constraints/lines.js`. Everything about it is there: its label and palette group, its rule text, the rule itself for the solver, how it's drawn, its tool icon and its SudokuPad export. Its shape (`kind`: line, cage, edge, vertex, cell, outside, global) gives the rest: how it's drawn with the tools, hit-tested, highlighted and named in solve steps (`src/constraints/kinds.js`).
+
+The rule (`build(it, X, p)`) uses three primitives:
 
 - `X.alldiff(cells)`: no repeats
-- `X.rel(a, b, (x, y) => …)`: a rule between two cells. Lines made of pairwise rules also get a stronger "within one box" check automatically.
-- `X.generic(cells, vals => …)`: any rule. `vals` has 0 for unknown cells; return `false` only when the known digits already break the rule. The more partial fillings it rejects, the bigger the groups the solver can check in full (it stops after a fixed number of calls).
+- `X.rel(a, b, (x, y) => …)`: a rule between two cells. Lines made of pairwise rules (`pairsAlong` in `helpers.js`) also get a stronger "within one box" check automatically.
+- `X.generic(cells, vals => …)`: any rule. `vals` has 0 for unknown cells; return `false` only when the known digits already break the rule. The more partial fillings it rejects, the bigger the groups the solver can check in full.
 
-A rule made by all the objects of a type together (counting circles) uses `buildAll(items, X, p)` instead. Settings go in `SV.PARAMS[id]` and are read with `SV.param(p, id, key)`; `rule` can then be a function of the puzzle.
+A rule made by all the objects of a type together (counting circles) uses `buildAll(items, X, p)` instead; a global rule uses `buildGlobal(X, p)`. Settings go in `params` and are read with `param(p, id, key)`; `rule` can then be a function of the puzzle.
 
-The solver derives propagation, true candidates, hints, the solve path and rule-break highlighting from that definition. A new line type is drawn automatically from its `color`; set its stroke width in `LINE_W` and add it to `TOOL_GROUPS` in `app.js` so it appears in the tool palette.
+The look: `draw(it, g)` returns SVG (`g` has the grid geometry: `tl`, `ctr`, `cagePath`, …), `icon` the palette icon on a 24×24 box, `toSCL(it, b)` the SudokuPad drawing (`b` has SudokuPad's shapes: `line`, `disc`, `square`, `text`, …). A built-in line needs none of these: it is drawn from its `color` and `look` (`width`, `bulb`, `ends`, …). Optional fields change how its tool behaves (`help`, `exclusive`, `overlap`, `clickAdds`, `diagonal`, `zeroClue`, …: see the comment at the top of `src/ui/pointer.js`).
+
+Then add its id to `PALETTE` in `src/constraints/index.js` where it should appear in the tool palette (unlisted types go at the end of their group). The solver derives propagation, true candidates, hints, the solve path and rule-break highlighting from the descriptor.
+
+## Adding a solving technique
+
+A technique is `{ id, name, level, find(state, ctx) }` in `src/logic/techniques/`, listed in `techniques/index.js`. Techniques are tried easiest first (lowest `level`), starting again from the top after every step. `find` looks at the position (`state.cand`, `state.placed`, the no-repeat groups `state.P.groups` and the objects `state.P.objects`) and returns a step: `{ tech, hint, text, area, place: [[cell, digit]], elim: [[cell, mask]] }`, or `null`. A technique that assumes something and follows the other techniques sets `whatIf: true` and calls `ctx.next(state)`. A constraint type can bring its own techniques in its descriptor's `techniques`.
+
+## Adding a grid type
+
+A grid type (`src/core/grid-types.js`) says what the no-repeat areas besides rows and columns are, how its regions are drawn and exported, and how the rules text starts. The puzzle format records it (`squish: true` for Squishdoku), and `gridTypeOf` reads it back.
