@@ -91,6 +91,7 @@ With **Fog light** and **Fog trigger** objects in the puzzle, the grid starts un
 - Blank lines, divider lines, bulleted and numbered lists, and **⇥ / ⇤** indents (SudokuPad ignores ordinary spaces at the start of a line, so indents use non-breaking spaces).
 - Symbols: arrows, maths, marks, coloured squares and circles (handy for naming coloured lines), shapes.
 - **Link**: `[text](https://sudokupad.app/…)`. SudokuPad only makes links to sudokupad.app clickable; others show as plain text.
+- In the Logic Masters text, bold and italic become `<b>` and `<i>`, and emoji become HTML character codes: the portal can't store these characters and would show them as "?". Emoji in the title are left out.
 - Messages SudokuPad shows when the grid is full: one when it's right, one when it's wrong. SudokuPad only checks the answer of a puzzle with a unique solution. The app shows them too when you solve here.
 
 The preview shows the text as SudokuPad will, and warns about anything SudokuPad would drop. Closing the editor makes all its changes one undo step.

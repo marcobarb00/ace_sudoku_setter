@@ -3,7 +3,7 @@ import { app, n } from '../state.js';
 import { $, esc, copyFrom, download, downloadJSON } from '../dom.js';
 import { fogIsStandard } from '../../constraints/cosmetics.js';
 import { sudokuPadUrl, isSudokuPadUrl, puzzleSig, shortLinkState } from '../../export/sudokupad.js';
-import { lmdHtml, solutionCode } from '../../export/logicmasters.js';
+import { lmdHtml, lmdTitle, solutionCode } from '../../export/logicmasters.js';
 import { puzzlePng } from '../../export/png.js';
 import { exCh } from '../solver-client.js';
 import { save } from '../persist.js';
@@ -90,10 +90,12 @@ async function refreshLmdImage() {
 }
 async function refreshLmd() {
   const P = app.P, s = ex.solKey === JSON.stringify(P) ? ex.sol : null;
-  $('lmTitle').value = P.title || '';
+  $('lmTitle').value = lmdTitle(P);
   const link = shortLinkState(P) === 'ok' ? P.spLink.url : spadUrl(s);
   $('lmHtml').value = lmdHtml(P, app.reg, { imageId: $('lmImgId').value, link: $('lmLink').checked ? link : '' });
-  $('lmMsg').innerHTML = solNote(s, 'Unique solution.') + (s && !s.unique ? ' Logic Masters expects exactly one solution.' : '') +
+  const lostTitle = /[\u{10000}-\u{10FFFF}]/u.test(P.title || '') && lmdTitle(P) !== (P.title || '').trim().replace(/\s{2,}/g, ' ');
+  $('lmMsg').innerHTML = (lostTitle ? 'The title\'s emoji are left out: Logic Masters can\'t store them. ' : '') +
+    solNote(s, 'Unique solution.') + (s && !s.unique ? ' Logic Masters expects exactly one solution.' : '') +
     (s && s.timedOut && s.solution ? ' The code below is from the solution it found.' : '');
   const parts = [$('lmCodeA').value, $('lmCodeB').value].filter(Boolean);
   // no code for a puzzle with several solutions: it would only match one of them

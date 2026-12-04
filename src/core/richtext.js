@@ -42,6 +42,35 @@ export function styleOf(s) {
   return found;
 }
 
+// For sites that take HTML but can't store characters beyond 3 bytes of UTF-8 (they come out as "?"):
+// runs of styled letters become plain letters in <b>, <i> or <b><i>, and the remaining characters beyond U+FFFF
+// (emoji such as 🟩) become numeric character references. Spaces and punctuation between letters of the same style
+// stay in their run. s: HTML text.
+const TAGS = { bold: ['<b>', '</b>'], italic: ['<i>', '</i>'], bolditalic: ['<b><i>', '</i></b>'] };
+function charStyle(ch) {
+  const cp = ch.codePointAt(0);
+  if (cp >= 0x1D7EC && cp <= 0x1D7F5) return 'digit';   // bold digits, shared by bold and bold italic
+  for (const k of Object.keys(STYLES)) if (cp >= STYLES[k].A && cp < STYLES[k].A + 52) return k;
+  return /[\p{L}\p{N}<>&;#/=]/u.test(ch) || isMath(cp) ? 'plain' : null;   // null: space or punctuation
+}
+export const astralRefs = s => String(s).replace(/[\u{10000}-\u{10FFFF}]/gu, c => '&#x' + c.codePointAt(0).toString(16).toUpperCase() + ';');
+export function styledToHtml(s) {
+  const ch = [...String(s)], sty = ch.map(charStyle), n = ch.length;
+  const near = (i, d) => { for (let j = i + d; j >= 0 && j < n; j += d) if (sty[j] && sty[j] !== 'digit') return sty[j]; return null; };
+  for (let i = 0; i < n; i++) if (sty[i] === 'digit') sty[i] = near(i, -1) === 'bolditalic' || near(i, 1) === 'bolditalic' ? 'bolditalic' : 'bold';
+  const fill = sty.map((x, i) => { if (x) return x; const a = near(i, -1), b = near(i, 1); return a && a === b && TAGS[a] ? a : 'plain'; });
+  let out = '';
+  for (let i = 0; i < n;) {
+    let j = i; while (j < n && fill[j] === fill[i]) j++;
+    const part = ch.slice(i, j).join(''), t = TAGS[fill[i]];
+    out += t ? t[0] + plainText(part) + t[1] : part;
+    i = j;
+  }
+  return astralRefs(out);
+}
+// plain text for such a site's text fields: styled letters plain, characters beyond U+FFFF left out
+export const bmpText = s => plainText(s).replace(/[\u{10000}-\u{10FFFF}]\uFE0F?/gu, '').replace(/\s{2,}/g, ' ').trim();
+
 // ---------- lines ----------
 export const NBSP = ' ', INDENT = NBSP.repeat(4);
 const LIST = /^(?:[•◦▪▸–-]|\d{1,2}[.)]|[①-⑳]) ?\s*/;
