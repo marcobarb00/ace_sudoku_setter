@@ -195,6 +195,7 @@
       <button type="button" data-t="json" class="on">File (.json)</button>
       <button type="button" data-t="spad">SudokuPad</button>
       <button type="button" data-t="lmd">Logic Masters</button>
+      <button type="button" data-t="discord">Discord</button>
     </div>
     <div data-pane="json">
       <p class="muted">Save this JSON to a file to load it later with Import.</p>
@@ -237,6 +238,21 @@
       <div class="row"><input id="lmCodeEn" readonly><button type="button" data-copy="lmCodeEn">Copy</button></div>
       <div class="lbl">Description (German)</div>
       <div class="row"><input id="lmCodeDe" readonly><button type="button" data-copy="lmCodeDe">Copy</button></div>
+    </div>
+    <div data-pane="discord" hidden>
+      <p class="muted">A post for Discord: the title, the author, the rules in Discord's formatting (bold and italic included) and a link to solve the puzzle. Paste the picture too.</p>
+      <h4>Text</h4>
+      <textarea id="dcText" rows="10" readonly></textarea>
+      <div class="row center">
+        <label class="chk"><input type="checkbox" id="dcHeading" checked> Title as a heading</label>
+        <label class="chk"><input type="checkbox" id="dcLink" checked> Link to SudokuPad</label>
+        <span class="grow"></span><button type="button" data-copy="dcText" class="accent">Copy text</button>
+      </div>
+      <div id="dcMsg" class="out cmsg"></div>
+      <h4>Picture</h4>
+      <div class="lmimg"><img id="dcImg" alt="The puzzle as an image"></div>
+      <div id="dcImgMsg" class="out cmsg"></div>
+      <div class="row end"><button type="button" id="dcPngDl">Download PNG</button><button type="button" id="dcPngCopy" class="accent">Copy picture</button></div>
     </div>
     <div class="row end"><button value="close">Close</button></div>
   </form>

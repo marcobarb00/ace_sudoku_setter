@@ -151,10 +151,11 @@ Steps are tried easiest first, starting again from the top after each one: naked
 ## Saving and sharing
 
 - **Share link** encodes the whole puzzle (deflate-compressed) in the URL hash. The link opens in solve mode.
-- **Export** has three tabs:
+- **Export** has four tabs:
   - **File (.json)** saves the puzzle to load later with **Import**.
   - **SudokuPad** makes a link that opens the puzzle on sudokupad.app, with its lines, cages, dots, clues, cosmetics, title and rules drawn as here, and its fog lights and triggers. SudokuPad always clears the 3×3 area around a correct digit, so a different fog setting is flagged. The puzzle is stored in the link. If the puzzle has a unique solution, the link includes it, so SudokuPad tells solvers when they've solved it. Because the whole puzzle is in the link, it is long. For a short link (sudokupad.app/abc123), open the puzzle in SudokuPad, choose Settings → Import/Export → Create Short URL, and paste the link into the export dialog. The short link is saved with the puzzle; if you edit the puzzle afterwards, it is flagged as out of date, since it would open the old version.
   - **Logic Masters** prepares an entry for the Logic Masters puzzle portal: a PNG of the puzzle (givens and clues only, 400–1000 px, within the portal's 1000 px limit) to upload, the puzzle text in the portal's HTML with an `<img:ID>` placeholder for the uploaded image and an optional SudokuPad link (the short link when there is an up-to-date one), and a solution code from one or two rows or columns of the solution, with English and German descriptions.
+  - **Discord** makes a post to paste into Discord: the title (as a heading or in bold), the author, the rules and a link to solve it on SudokuPad. Bold and italic become Discord's `**bold**` and `*italic*`, and characters Discord reads as formatting are escaped. A message holds 2000 characters (4000 with Nitro), so the long SudokuPad link usually doesn't fit: make a short one in the SudokuPad tab. **Copy picture** puts the puzzle image on the clipboard to paste into the same message; **Download PNG** saves it.
 - Your work autosaves in the browser's local storage.
 
 ## Project layout
@@ -168,7 +169,7 @@ No build step and no dependencies: `index.html` loads `src/ui/main.js` as an ES 
 | `src/solver/` | the model built from the descriptors, propagation, search, and the operations the worker runs (`ops.js`) |
 | `src/logic/` | the step-by-step solver for hints and the solve path: the position (`state.js`), the engine and the techniques (`techniques/`) |
 | `src/render/` | drawing the puzzle as SVG (the board and the exported image), tool icons |
-| `src/export/` | SudokuPad links, Logic Masters text, share links, PNG |
+| `src/export/` | SudokuPad links, Logic Masters text, Discord post, share links, PNG |
 | `src/ui/` | the page: state, undo, autosave, the board, pointer and keyboard input (`keymap.js` holds the shortcuts), entry, timer, computer help, the side panels (`panels/`) and the dialogs (`dialogs/`) |
 | `test/` | golden tests of the engine and of the page (see `test/README.md`) |
 

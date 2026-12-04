@@ -54,43 +54,45 @@ function charStyle(ch) {
   return /[\p{L}\p{N}<>&;#/=]/u.test(ch) || isMath(cp) ? 'plain' : null;   // null: space or punctuation
 }
 export const astralRefs = s => String(s).replace(/[\u{10000}-\u{10FFFF}]/gu, c => '&#x' + c.codePointAt(0).toString(16).toUpperCase() + ';');
-export function styledToHtml(s) {
-  const ch = [...String(s)], sty = ch.map(charStyle), n = ch.length;
+// s split into runs of one style each: [{ style: 'plain' | 'bold' | 'italic' | 'bolditalic', text }], the text of
+// a styled run in plain letters. A styled run starts and ends with a styled letter or digit.
+export function styledRuns(s) {
+  const ch = [...String(s)], sty = ch.map(charStyle), n = ch.length, runs = [];
   const near = (i, d) => { for (let j = i + d; j >= 0 && j < n; j += d) if (sty[j] && sty[j] !== 'digit') return sty[j]; return null; };
   for (let i = 0; i < n; i++) if (sty[i] === 'digit') sty[i] = near(i, -1) === 'bolditalic' || near(i, 1) === 'bolditalic' ? 'bolditalic' : 'bold';
   const fill = sty.map((x, i) => { if (x) return x; const a = near(i, -1), b = near(i, 1); return a && a === b && TAGS[a] ? a : 'plain'; });
-  let out = '';
   for (let i = 0; i < n;) {
     let j = i; while (j < n && fill[j] === fill[i]) j++;
-    const part = ch.slice(i, j).join(''), t = TAGS[fill[i]];
-    out += t ? t[0] + plainText(part) + t[1] : part;
+    const part = ch.slice(i, j).join('');
+    runs.push({ style: fill[i], text: fill[i] === 'plain' ? part : plainText(part) });
     i = j;
   }
-  return astralRefs(out);
+  return runs;
 }
+export const styledToHtml = s => astralRefs(styledRuns(s).map(r => TAGS[r.style] ? TAGS[r.style][0] + r.text + TAGS[r.style][1] : r.text).join(''));
 // plain text for such a site's text fields: styled letters plain, characters beyond U+FFFF left out
 export const bmpText = s => plainText(s).replace(/[\u{10000}-\u{10FFFF}]\uFE0F?/gu, '').replace(/\s{2,}/g, ' ').trim();
 
 // ---------- lines ----------
-export const NBSP = ' ', INDENT = NBSP.repeat(4);
-const LIST = /^(?:[•◦▪▸–-]|\d{1,2}[.)]|[①-⑳]) ?\s*/;
+export const NBSP = '\u00a0', INDENT = NBSP.repeat(4);
+const LIST = /^(?:[•◦▪▸–-]|\d{1,2}[.)]|[①-⑳])\u00a0?\s*/;
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 // list markers: kind 'bullet', 'number' or 'circled'; applied to the non-blank lines, or taken off if they all have it
 export function listLines(lines, kind) {
   const marker = k => kind === 'bullet' ? '•' : kind === 'circled' ? CIRCLED[Math.min(k, 19)] : (k + 1) + '.';
-  const body = l => l.replace(/^[  ]*/, '');
+  const body = l => l.replace(/^[\u00a0 ]*/, '');
   const own = kind === 'bullet' ? /^•/ : kind === 'circled' ? /^[①-⑳]/ : /^\d{1,2}\./;
   const full = lines.filter(l => l.trim());
   const off = full.length && full.every(l => own.test(body(l)));
   let k = 0;
   return lines.map(l => {
     if (!l.trim()) return l;
-    const lead = l.match(/^[  ]*/)[0], rest = body(l).replace(LIST, '');
+    const lead = l.match(/^[\u00a0 ]*/)[0], rest = body(l).replace(LIST, '');
     return off ? lead + rest : lead + marker(k++) + NBSP + rest;
   });
 }
 export const indentLines = lines => lines.map(l => l.trim() ? INDENT + l : l);
-export const outdentLines = lines => lines.map(l => l.replace(/^[  ]{1,4}/, ''));
+export const outdentLines = lines => lines.map(l => l.replace(/^[\u00a0 ]{1,4}/, ''));
 
 // ---------- inserts ----------
 // about 20 characters: wide enough to read as a line, narrow enough not to wrap in SudokuPad's rules box
@@ -114,7 +116,7 @@ export const SYMBOLS = [
 // ---------- links ----------
 // the links SudokuPad makes clickable in the rules
 export const SP_LINK = /^https:\/\/(?:(?:(?:alpha|beta)\.)?sudokupad\.app|app\.crackingthecryptic\.com)/;
-const MD_LINK = /\[([^\]\n]{1,500})\]\((https?:\/\/[^)\s]{1,2000})\)/g;
+export const MD_LINK = /\[([^\]\n]{1,500})\]\((https?:\/\/[^)\s]{1,2000})\)/g;
 export const linksIn = s => [...String(s).matchAll(MD_LINK)].map(m => ({ text: m[1], url: m[2], sp: SP_LINK.test(m[2]) }));
 
 // One line as HTML: escaped, with [text](link) made into links (for SudokuPad: only the links it allows).
@@ -130,7 +132,7 @@ export function ruleLines(text) {
   const lines = String(text || '').split(/\r?\n/).map(l => l.replace(/^[ \t]+|[ \t]+$/g, ''));
   while (lines.length && !lines[0]) lines.shift();
   while (lines.length && !lines[lines.length - 1]) lines.pop();
-  return lines.map(l => !l || /^\s/.test(l) ? '​' + l : l);
+  return lines.map(l => !l || /^\s/.test(l) ? '\u200b' + l : l);
 }
 
 // What SudokuPad will do differently from what the text looks like here, as short notes.

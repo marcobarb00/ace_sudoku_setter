@@ -54,6 +54,7 @@ function record(fx) {
   out.scl = E.toSCL(clone(pc), { solution: sol });
   out.spad = E.sudokuPadUrl(clone(pc), { solution: sol });
   out.lmd = E.lmdHtml(clone(pc), { imageId: 'abc123', link: 'https://sudokupad.app/x' });
+  out.discord = E.discordText(clone(pc), { link: 'https://sudokupad.app/x' });
   out.sig = E.puzzleSig(clone(p));
   out._ms = Date.now() - t0;
   return clone(out);   // plain objects: some come from another realm (vm)

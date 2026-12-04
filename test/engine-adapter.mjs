@@ -8,6 +8,7 @@ import { autoRules } from '../src/core/rules.js';
 import { toSCL, sudokuPadUrl, puzzleSig } from '../src/export/sudokupad.js';
 import { lmdHtml, solutionCode } from '../src/export/logicmasters.js';
 import { lzBase64 } from '../src/export/lz.js';
+import { discordText } from '../src/export/discord.js';
 
 export default {
   run,
@@ -20,6 +21,7 @@ export default {
   toSCL: (p, opts) => toSCL(p, registryFor(p), { solution: opts.solution }),
   sudokuPadUrl: (p, opts) => sudokuPadUrl(p, registryFor(p), { solution: opts.solution }),
   lmdHtml: (p, o) => lmdHtml(p, registryFor(p), o),
+  discordText: (p, o) => discordText(p, registryFor(p), o),
   solutionCode,
   puzzleSig,
   lzBase64

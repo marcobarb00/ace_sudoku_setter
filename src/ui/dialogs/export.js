@@ -1,20 +1,21 @@
-// The export dialog: the .json file, a SudokuPad link (and its short link), and a Logic Masters entry.
+// The export dialog: the .json file, a SudokuPad link (and its short link), a Logic Masters entry and a Discord post.
 import { app, n } from '../state.js';
 import { $, esc, copyFrom, download, downloadJSON } from '../dom.js';
 import { fogIsStandard } from '../../constraints/cosmetics.js';
 import { sudokuPadUrl, isSudokuPadUrl, puzzleSig, shortLinkState } from '../../export/sudokupad.js';
 import { lmdHtml, lmdTitle, solutionCode } from '../../export/logicmasters.js';
 import { puzzlePng } from '../../export/png.js';
+import { discordText, DISCORD_LIMIT } from '../../export/discord.js';
 import { exCh } from '../solver-client.js';
 import { save } from '../persist.js';
 import { fogOn } from '../board.js';
 
-const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0 };
+const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0, dcPng: null, dcPngUrl: '' };
 export const fileBase = () => (app.P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'puzzle';
 
 function openExport() {
   $('exportText').value = JSON.stringify(app.P);
-  ex.png = null;
+  ex.png = null; ex.dcPng = null;
   const N = n(), opts = ['<option value="">nothing more</option>'];
   const lines = [];
   for (let k = 1; k <= N; k++) lines.push(`<option value="r${k}">row ${k}</option>`);
@@ -30,6 +31,7 @@ function exportTab(t) {
   document.querySelectorAll('#dlgExport [data-pane]').forEach(el => { el.hidden = el.dataset.pane !== t; });
   if (t === 'spad') refreshSpad();
   if (t === 'lmd') { refreshLmdImage(); refreshLmd(); }
+  if (t === 'discord') { refreshDcImage(); refreshDiscord(); }
   if (t !== 'json') showShort();
 }
 // The solution is worked out once per version of the puzzle: SudokuPad checks it, Logic Masters needs a code from it.
@@ -104,6 +106,39 @@ async function refreshLmd() {
   if (!s) { const r = await exportSolution(); if (r && ex.tab === 'lmd') refreshLmd(); }
 }
 
+// The Discord post: the short link when there is an up-to-date one, else the long link (with the solution once known).
+// One message holds 2000 characters, and long links make that easy to pass.
+async function refreshDiscord() {
+  const P = app.P, s = ex.solKey === JSON.stringify(P) ? ex.sol : null, stt = shortLinkState(P);
+  const link = !$('dcLink').checked ? '' : stt === 'ok' ? P.spLink.url : spadUrl(s);
+  const text = discordText(P, app.reg, { link, heading: $('dcHeading').checked });
+  $('dcText').value = text;
+  const len = [...text].length, long = len > DISCORD_LIMIT;
+  $('dcMsg').innerHTML = (long ? `<span class="bad">${len} characters: too long for one Discord message (${DISCORD_LIMIT}, or 4000 with Nitro).` +
+      (link && stt !== 'ok' ? ' Most of it is the SudokuPad link: make a short link in the SudokuPad tab.' : '') + '</span>'
+    : `${len} of ${DISCORD_LIMIT} characters.`) +
+    (!link ? '' : stt === 'ok' ? ' <span class="ok">✓</span> Uses the short link.'
+      : stt === 'stale' ? ' <span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
+      : long ? '' : ' Uses the long link; a short one from the SudokuPad tab is neater.');
+  if (!s && link) { const r = await exportSolution(); if (r && ex.tab === 'discord') refreshDiscord(); }
+}
+async function refreshDcImage() {
+  if (ex.dcPng) return;
+  const blob = await puzzlePng(app.P, app.reg, 600);
+  if (ex.dcPngUrl) URL.revokeObjectURL(ex.dcPngUrl);
+  ex.dcPng = blob; ex.dcPngUrl = URL.createObjectURL(blob);
+  $('dcImg').src = ex.dcPngUrl; $('dcImgMsg').textContent = '';
+}
+// copies the picture, to paste straight into Discord (not every browser can put images on the clipboard)
+async function copyDcImage() {
+  await refreshDcImage();
+  const btn = $('dcPngCopy'), label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': ex.dcPng })]);
+    btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = label; }, 1500);
+  } catch (e) { $('dcImgMsg').innerHTML = '<span class="bad">This browser can\'t copy pictures: download it and drag it into Discord.</span>'; }
+}
+
 export function initExport() {
   $('btnExport').onclick = openExport;
   document.querySelectorAll('#expTabs button').forEach(b => { b.onclick = () => exportTab(b.dataset.t); });
@@ -119,6 +154,9 @@ export function initExport() {
   $('lmPng').onclick = async () => { await refreshLmdImage(); download(ex.png, fileBase() + '.png'); };
   for (const id of ['lmImgId', 'lmLink', 'lmCodeA', 'lmCodeB']) $(id).addEventListener(id === 'lmImgId' ? 'input' : 'change', refreshLmd);
   document.querySelectorAll('#dlgExport [data-copy]').forEach(b => { b.onclick = () => copyFrom(b, $(b.dataset.copy).value, $(b.dataset.copy)); });
+  $('dcHeading').onchange = refreshDiscord; $('dcLink').onchange = refreshDiscord;
+  $('dcPngCopy').onclick = copyDcImage;
+  $('dcPngDl').onclick = async () => { await refreshDcImage(); download(ex.dcPng, fileBase() + '.png'); };
   $('btnExpCopy').onclick = () => copyFrom($('btnExpCopy'), $('exportText').value, $('exportText'));
   $('btnExpDl').onclick = () => downloadJSON(app.P, fileBase() + '.acesudoku.json');
 }
