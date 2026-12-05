@@ -1,4 +1,5 @@
-// A Discord post of the puzzle: the title, the author, a link to solve it and the rules, in Discord's markdown.
+// A Discord post of the puzzle: the title, the author, a link to solve it, the difficulty in a spoiler and the rules,
+// in Discord's markdown.
 // Bold and italic Unicode letters (core/richtext.js) become **bold** and *italic*; characters Discord would read
 // as formatting are escaped, except inside links.
 import { rulesOf } from '../core/rules.js';
@@ -39,6 +40,8 @@ export function discordText(P, reg, { link, heading = true } = {}) {
   if ((P.author || '').trim()) out.push('by ' + line(P.author.trim()));
   // the link at the top, above the rules and the picture (Discord shows a pasted picture under the text)
   if (link) out.push(`[Solve it on SudokuPad](${link})`);
+  const diff = (P.difficulty || '').trim();
+  if (diff) out.push('Difficulty: ||' + line(diff) + '||');
   if (out.length) out.push('');
   for (const l of ruleLines(rulesOf(P, reg))) out.push(line(l.replace(/^\u200b/, '')));
   return out.join('\n');

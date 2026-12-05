@@ -1,9 +1,10 @@
 // The puzzle as stored (autosave, share links, files):
-//   { v, title, author, rules, msgCorrect?, msgIncorrect?, size, digits, squish, regions, givens, global, params, items, custom, spLink? }
+//   { v, title, author, rules, msgCorrect?, msgIncorrect?, difficulty?, size, digits, squish, regions, givens, global, params, items, custom, spLink? }
 // regions[i]: the region (box) of cell i, -1 for none. givens[i]: 0 or a digit. global: { ruleId: true }.
 // params: settings per constraint type (core/params.js). items: drawn objects, each { type, … } with the fields
 // its kind uses (constraints/kinds.js). custom: definitions of the puzzle's custom constraints.
 // msgCorrect / msgIncorrect: what SudokuPad says when the grid is full and right / wrong (only when set).
+// difficulty: the setter's difficulty estimate, for the Discord post (only when set).
 // spLink: a SudokuPad short link and the fingerprint of the puzzle it was made for.
 import { gridTypeOf, GRID_TYPES } from './grid-types.js';
 import { cleanParams } from './params.js';
@@ -24,6 +25,7 @@ export function normalize(p) {
   const q = newPuzzle(p.squish ? 7 : (p.size || 9), !!p.squish);
   q.title = p.title || ''; q.author = p.author || ''; q.rules = p.rules || '';
   for (const k of ['msgCorrect', 'msgIncorrect']) if (typeof p[k] === 'string' && p[k].trim()) q[k] = p[k].slice(0, 500);
+  if (typeof p.difficulty === 'string' && p.difficulty.trim()) q.difficulty = p.difficulty.trim().slice(0, 100);
   q.digits = p.digits || q.digits;
   if (Array.isArray(p.regions) && p.regions.length === q.size * q.size) q.regions = p.regions.slice();
   if (Array.isArray(p.givens) && p.givens.length === q.size * q.size) q.givens = p.givens.map(v => +v || 0);

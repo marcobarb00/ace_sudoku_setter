@@ -11,11 +11,14 @@ import { save } from '../persist.js';
 import { fogOn } from '../board.js';
 
 const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0, dcPng: null, dcPngUrl: '', dcEdited: null };   // dcEdited: the puzzle the Discord text was edited for
+// the puzzle as the solver sees it: the difficulty doesn't change the solution
+const solKey = P => JSON.stringify(Object.assign({}, P, { difficulty: undefined }));
 export const fileBase = () => (app.P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'puzzle';
 
 function openExport() {
   $('exportText').value = JSON.stringify(app.P);
   ex.png = null; ex.dcPng = null;
+  $('dcDiff').value = app.P.difficulty || '';
   const N = n(), opts = ['<option value="">nothing more</option>'];
   const lines = [];
   for (let k = 1; k <= N; k++) lines.push(`<option value="r${k}">row ${k}</option>`);
@@ -36,7 +39,7 @@ function exportTab(t) {
 }
 // The solution is worked out once per version of the puzzle: SudokuPad checks it, Logic Masters needs a code from it.
 async function exportSolution() {
-  const key = JSON.stringify(app.P);
+  const key = solKey(app.P);
   if (ex.solKey === key && ex.sol) return ex.sol;
   ex.solKey = key; ex.sol = null;
   const r = await exCh.run('solve', { timeLimit: 20000 }, null);
@@ -91,7 +94,7 @@ async function refreshLmdImage() {
   const im = new Image(); im.onload = () => { $('lmImgInfo').textContent = `${im.width} × ${im.height} px, PNG`; }; im.src = ex.pngUrl;
 }
 async function refreshLmd() {
-  const P = app.P, s = ex.solKey === JSON.stringify(P) ? ex.sol : null;
+  const P = app.P, s = ex.solKey === solKey(P) ? ex.sol : null;
   $('lmTitle').value = lmdTitle(P);
   const link = shortLinkState(P) === 'ok' ? P.spLink.url : spadUrl(s);
   $('lmHtml').value = lmdHtml(P, app.reg, { imageId: $('lmImgId').value, link: $('lmLink').checked ? link : '' });
@@ -110,7 +113,7 @@ async function refreshLmd() {
 // One message holds 2000 characters, and long links make that easy to pass. The text can be edited before copying;
 // the edits stay until the puzzle or the options change.
 async function refreshDiscord() {
-  const P = app.P, key = JSON.stringify(P), s = ex.solKey === key ? ex.sol : null, stt = shortLinkState(P);
+  const P = app.P, key = JSON.stringify(P), s = ex.solKey === solKey(P) ? ex.sol : null, stt = shortLinkState(P);
   const link = !$('dcLink').checked ? '' : stt === 'ok' ? P.spLink.url : spadUrl(s);
   if (ex.dcEdited !== key) { ex.dcEdited = null; $('dcText').value = discordText(P, app.reg, { link, heading: $('dcHeading').checked }); }
   discordCount(link, stt);
@@ -158,6 +161,11 @@ export function initExport() {
   for (const id of ['lmImgId', 'lmLink', 'lmCodeA', 'lmCodeB']) $(id).addEventListener(id === 'lmImgId' ? 'input' : 'change', refreshLmd);
   document.querySelectorAll('#dlgExport [data-copy]').forEach(b => { b.onclick = () => copyFrom(b, $(b.dataset.copy).value, $(b.dataset.copy)); });
   $('dcHeading').onchange = $('dcLink').onchange = () => { ex.dcEdited = null; refreshDiscord(); };
+  $('dcDiff').oninput = () => {
+    const v = $('dcDiff').value.trim();
+    if (v) app.P.difficulty = v.slice(0, 100); else delete app.P.difficulty;
+    save(); refreshDiscord();
+  };
   $('dcText').oninput = () => { ex.dcEdited = JSON.stringify(app.P); discordCount(); };
   $('dcPngCopy').onclick = copyDcImage;
   $('dcPngDl').onclick = async () => { await refreshDcImage(); download(ex.dcPng, fileBase() + '.png'); };

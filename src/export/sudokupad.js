@@ -93,10 +93,11 @@ export const sudokuPadUrl = (P, reg, opts) => 'https://sudokupad.app/?puzzleid='
 
 // A fingerprint of the puzzle, to tell whether a short link was made for the puzzle as it is now.
 export function puzzleSig(P) {
-  const str = JSON.stringify(Object.assign({}, P, { spLink: undefined }));
+  const str = JSON.stringify(Object.assign({}, P, { spLink: undefined, difficulty: undefined }));
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, '0');
 }
+// (the difficulty is left out: it isn't part of the SudokuPad puzzle)
 // whether the puzzle's short link opens the puzzle as it is now: 'ok', 'stale' or 'none'
 export const shortLinkState = P => !P.spLink ? 'none' : P.spLink.sig === puzzleSig(P) ? 'ok' : 'stale';

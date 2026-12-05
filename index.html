@@ -240,9 +240,14 @@
       <div class="row"><input id="lmCodeDe" readonly><button type="button" data-copy="lmCodeDe">Copy</button></div>
     </div>
     <div data-pane="discord" hidden>
-      <p class="muted">A post for Discord: the title, the author, a link to solve the puzzle and the rules in Discord's formatting (bold and italic included). You can edit the text before copying it. Paste the picture too.</p>
+      <p class="muted">A post for Discord: the title, the author, a link to solve the puzzle, your difficulty estimate hidden in a spoiler and the rules in Discord's formatting (bold and italic included). You can edit the text before copying it. Paste the picture too.</p>
       <h4>Text</h4>
       <textarea id="dcText" rows="10"></textarea>
+      <div class="row center">
+        <label for="dcDiff">Difficulty (in a spoiler)</label>
+        <input id="dcDiff" class="grow" list="dcDiffList" maxlength="100" placeholder="None: pick or type, e.g. ★★★☆☆ or 'medium, about 30 min'">
+        <datalist id="dcDiffList"><option value="★☆☆☆☆"><option value="★★☆☆☆"><option value="★★★☆☆"><option value="★★★★☆"><option value="★★★★★"><option value="Easy"><option value="Medium"><option value="Hard"><option value="Very hard"></datalist>
+      </div>
       <div class="row center">
         <label class="chk"><input type="checkbox" id="dcHeading" checked> Title as a heading</label>
         <label class="chk"><input type="checkbox" id="dcLink" checked> Link to SudokuPad</label>

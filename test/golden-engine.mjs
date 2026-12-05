@@ -56,6 +56,11 @@ function record(fx) {
   out.lmd = E.lmdHtml(clone(pc), { imageId: 'abc123', link: 'https://sudokupad.app/x' });
   out.discord = E.discordText(clone(pc), { link: 'https://sudokupad.app/x' });
   out.sig = E.puzzleSig(clone(p));
+  if (fx.name === 'classic-easy') {
+    const pd = Object.assign(clone(pc), { difficulty: '★★★☆☆ | *about 20 min*' });
+    out.discordDifficulty = E.discordText(pd, { link: 'https://sudokupad.app/x', heading: false });
+    out.sigWithDifficulty = E.puzzleSig(Object.assign(clone(p), { difficulty: 'hard' }));
+  }
   out._ms = Date.now() - t0;
   return clone(out);   // plain objects: some come from another realm (vm)
 }
