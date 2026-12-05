@@ -6,11 +6,11 @@ import { sudokuPadUrl, isSudokuPadUrl, puzzleSig, shortLinkState } from '../../e
 import { lmdHtml, lmdTitle, solutionCode } from '../../export/logicmasters.js';
 import { puzzlePng } from '../../export/png.js';
 import { discordText, DISCORD_LIMIT } from '../../export/discord.js';
-import { exCh } from '../solver-client.js';
+import { exCh, rateCh } from '../solver-client.js';
 import { save } from '../persist.js';
 import { fogOn } from '../board.js';
 
-const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0, dcPng: null, dcPngUrl: '', dcEdited: null };   // dcEdited: the puzzle the Discord text was edited for
+const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0, dcPng: null, dcPngUrl: '', dcEdited: null, rateKey: '', rate: null };   // dcEdited: the puzzle the Discord text was edited for
 // the puzzle as the solver sees it: the difficulty doesn't change the solution
 const solKey = P => JSON.stringify(Object.assign({}, P, { difficulty: undefined }));
 export const fileBase = () => (app.P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'puzzle';
@@ -34,7 +34,7 @@ function exportTab(t) {
   document.querySelectorAll('#dlgExport [data-pane]').forEach(el => { el.hidden = el.dataset.pane !== t; });
   if (t === 'spad') refreshSpad();
   if (t === 'lmd') { refreshLmdImage(); refreshLmd(); }
-  if (t === 'discord') { refreshDcImage(); refreshDiscord(); }
+  if (t === 'discord') { refreshDcImage(); refreshDiscord(); refreshRating(); }
   if (t !== 'json') showShort();
 }
 // The solution is worked out once per version of the puzzle: SudokuPad checks it, Logic Masters needs a code from it.
@@ -128,6 +128,25 @@ function discordCount(link = $('dcLink').checked, stt = shortLinkState(app.P)) {
       : stt === 'stale' ? ' <span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
       : long ? '' : ' Uses the long link; a short one from the SudokuPad tab is neater.');
 }
+// the solver's difficulty suggestion, from its solve path (logic/rating.js), worked out once per puzzle
+async function refreshRating() {
+  const key = solKey(app.P);
+  if (ex.rateKey !== key) {
+    ex.rateKey = key; ex.rate = null;
+    showRating();
+    const r = await rateCh.run('rating', { timeLimit: 30000 }, null);
+    if (r.cancelled || ex.rateKey !== key) return;
+    ex.rate = r.error ? { stars: 0, why: 'Solver error: ' + r.error } : r;
+  }
+  showRating();
+}
+function showRating() {
+  const r = ex.rate, use = $('dcRateUse');
+  $('dcRate').innerHTML = !r ? 'Working out a rating from the solver…'
+    : (r.stars ? `Solver's suggestion: <b>${esc(r.text)}</b>. ` : 'No suggestion from the solver: ') + esc(r.why);
+  use.hidden = !(r && r.stars) || $('dcDiff').value.trim() === r.text;
+  if (r && r.stars) use.textContent = 'Use ' + r.text;
+}
 async function refreshDcImage() {
   if (ex.dcPng) return;
   const blob = await puzzlePng(app.P, app.reg, 600);
@@ -164,7 +183,11 @@ export function initExport() {
   $('dcDiff').oninput = () => {
     const v = $('dcDiff').value.trim();
     if (v) app.P.difficulty = v.slice(0, 100); else delete app.P.difficulty;
-    save(); refreshDiscord();
+    save(); refreshDiscord(); showRating();
+  };
+  $('dcRateUse').onclick = () => {
+    if (!ex.rate || !ex.rate.stars) return;
+    $('dcDiff').value = ex.rate.text; $('dcDiff').oninput();
   };
   $('dcText').oninput = () => { ex.dcEdited = JSON.stringify(app.P); discordCount(); };
   $('dcPngCopy').onclick = copyDcImage;

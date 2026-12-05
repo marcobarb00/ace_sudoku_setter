@@ -30,6 +30,8 @@ function record(fx) {
   const pth = E.run('path', clone(p), null, { timeLimit: 120000 });
   assert(!pth.timedOut, fx.name + ': path timed out');
   out.path = noMs(pth);
+  // the difficulty suggestion: only for a puzzle with one solution (as the rating op does)
+  out.rating = count.count === 1 ? E.rateSolvePath(pth) : null;
   const digits = p.givens.slice();
   out.basicCand = E.basicCand(clone(p), digits);
   out.step = noMs(E.run('step', clone(p), null, { marks: null, check: true, timeLimit: 60000 }));
@@ -59,6 +61,7 @@ function record(fx) {
   if (fx.name === 'classic-easy') {
     const pd = Object.assign(clone(pc), { difficulty: '★★★☆☆ | *about 20 min*' });
     out.discordDifficulty = E.discordText(pd, { link: 'https://sudokupad.app/x', heading: false });
+    out.ratingOp = noMs(E.run('rating', clone(p), null, { timeLimit: 60000 }));
     out.sigWithDifficulty = E.puzzleSig(Object.assign(clone(p), { difficulty: 'hard' }));
   }
   out._ms = Date.now() - t0;

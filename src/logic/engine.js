@@ -10,7 +10,8 @@ export function techniquesFor(reg) {
   return extra.length ? TECHNIQUES.concat(extra).sort((a, b) => a.level - b.level) : TECHNIQUES;
 }
 
-// The easiest next step (or a broken position), or null when none of the techniques applies.
+// The easiest next step (or a broken position), or null when none of the techniques applies. The step gets its
+// technique's level.
 // whatIf: also try the what-if techniques.
 export function nextStep(x, techniques, whatIf) {
   const bad = brokenState(x);
@@ -19,7 +20,7 @@ export function nextStep(x, techniques, whatIf) {
   for (const t of techniques) {
     if (t.whatIf && !whatIf) continue;
     const s = t.find(x, ctx);
-    if (s) return s;
+    if (s) { s.level = t.level; return s; }
   }
   return null;
 }

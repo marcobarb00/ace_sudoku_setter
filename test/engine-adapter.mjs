@@ -9,6 +9,7 @@ import { toSCL, sudokuPadUrl, puzzleSig } from '../src/export/sudokupad.js';
 import { lmdHtml, solutionCode } from '../src/export/logicmasters.js';
 import { lzBase64 } from '../src/export/lz.js';
 import { discordText } from '../src/export/discord.js';
+import { rateSolvePath } from '../src/logic/rating.js';
 
 export default {
   run,
@@ -22,6 +23,7 @@ export default {
   sudokuPadUrl: (p, opts) => sudokuPadUrl(p, registryFor(p), { solution: opts.solution }),
   lmdHtml: (p, o) => lmdHtml(p, registryFor(p), o),
   discordText: (p, o) => discordText(p, registryFor(p), o),
+  rateSolvePath,
   solutionCode,
   puzzleSig,
   lzBase64

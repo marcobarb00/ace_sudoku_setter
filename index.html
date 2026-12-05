@@ -245,8 +245,11 @@
       <textarea id="dcText" rows="10"></textarea>
       <div class="row center">
         <label for="dcDiff">Difficulty (in a spoiler)</label>
-        <input id="dcDiff" class="grow" list="dcDiffList" maxlength="100" placeholder="None: pick or type, e.g. ★★★☆☆ or 'medium, about 30 min'">
+        <input id="dcDiff" class="grow" list="dcDiffList" maxlength="100" placeholder="None: pick or type, e.g. ★★★☆☆">
         <datalist id="dcDiffList"><option value="★☆☆☆☆"><option value="★★☆☆☆"><option value="★★★☆☆"><option value="★★★★☆"><option value="★★★★★"><option value="Easy"><option value="Medium"><option value="Hard"><option value="Very hard"></datalist>
+      </div>
+      <div class="row center">
+        <div id="dcRate" class="out cmsg grow"></div><button type="button" id="dcRateUse" hidden>Use</button>
       </div>
       <div class="row center">
         <label class="chk"><input type="checkbox" id="dcHeading" checked> Title as a heading</label>

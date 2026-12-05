@@ -2,6 +2,7 @@
 //   logic: candidates after propagation        count / solve: solutions (solve stops at 2)
 //   tc: true candidates (every digit in at least one solution) and whether the solution is unique
 //   step: the next hint from the player's position        path: the solve path from the givens
+//   rating: a difficulty suggestion from the solve path
 import '../constraints/index.js';
 import { DIG } from '../core/bits.js';
 import { Registry } from '../constraints/registry.js';
@@ -10,19 +11,21 @@ import { buildModel, initialCand } from './model.js';
 import { propagate, deeply } from './propagate.js';
 import { search, findOne, toDigits, TIMEOUT } from './search.js';
 import { hintStep, solvePath } from '../logic/engine.js';
+import { rateSolvePath } from '../logic/rating.js';
 
 export const registryFor = p => new Registry((p.custom || []).map(cleanCustom).filter(Boolean));
 
-// The unique solution (null if there's none, several, or the search timed out), cached for the last puzzle.
+// The unique solution (null if there's none, several, or the search timed out: then info.timedOut), cached for the
+// last puzzle.
 let solCache = { key: null, sol: null };
-function uniqueSolution(p, reg, deadline) {
+function uniqueSolution(p, reg, deadline, info) {
   const key = JSON.stringify([p.size, p.digits, p.squish, p.regions, p.givens, p.global, p.params, p.items, p.custom]);
   if (solCache.key === key) return solCache.sol;
   const M = buildModel(p, reg), cand = initialCand(M, p, null);
   let sol = null;
   if (deeply(() => propagate(M, cand, null))) {
     const S = { limit: 2, deadline, count: 0, nodes: 0, onSol: c => { if (!sol) sol = toDigits(c); } };
-    try { search(M, cand, S); } catch (e) { if (e === TIMEOUT) return null; throw e; }
+    try { search(M, cand, S); } catch (e) { if (e === TIMEOUT) { if (info) info.timedOut = true; return null; } throw e; }
     if (S.count !== 1) sol = null;
   }
   solCache = { key, sol };
@@ -39,6 +42,13 @@ export function run(op, p, values, opts) {
     return r.mistakes ? r : Object.assign(r, { ms: Date.now() - t0 });
   }
   if (op === 'path') return Object.assign(deeply(() => solvePath(p, reg, deadline)), { ms: Date.now() - t0 });
+  if (op === 'rating') {
+    // stuck on a puzzle with several solutions says nothing about difficulty
+    const info = {}, sol = uniqueSolution(p, reg, Math.min(deadline, Date.now() + 15000), info);
+    const r = !sol ? { stars: 0, text: '', why: info.timedOut ? 'The solver ran out of time checking the solution.' : 'A rating needs a puzzle with exactly one solution.' }
+      : rateSolvePath(deeply(() => solvePath(p, reg, deadline)));
+    return Object.assign(r, { ms: Date.now() - t0 });
+  }
   const M = buildModel(p, reg);
   const cand = initialCand(M, p, values);
   const ok = deeply(() => propagate(M, cand, null));

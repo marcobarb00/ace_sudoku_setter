@@ -36,7 +36,8 @@ export class Channel {
     if (this.cb) { const cb = this.cb; this.cb = null; cb({ cancelled: true }); if (this.w) { this.w.terminate(); this.w = null; } }
   }
 }
-// live true candidates; buttons (count, solve, path, hint, check); the fog's solution; the export's solution
-export const tcCh = new Channel(), jobCh = new Channel(), fogCh = new Channel(), exCh = new Channel();
+// live true candidates; buttons (count, solve, path, hint, check); the fog's solution; the export's solution; the
+// export's difficulty rating
+export const tcCh = new Channel(), jobCh = new Channel(), fogCh = new Channel(), exCh = new Channel(), rateCh = new Channel();
 // the digits the solver starts from: the player's while solving
 export const solverValues = () => app.st.mode === 'solve' ? app.st.sol.values.slice() : null;
