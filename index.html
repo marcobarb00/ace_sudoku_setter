@@ -22,7 +22,7 @@
     <button id="btnNew">New</button>
     <select id="examples" title="Load an example">
       <option value="">Examples…</option>
-      <option value="hh">Heaps and Hypercubes</option>
+      <option value="hh">Xor hammer</option>
       <option value="killer">Killer + thermo demo</option>
       <option value="squish">Squishdoku demo</option>
     </select>
@@ -51,7 +51,8 @@
           <button data-m="normal" class="on" title="Z">Digit</button>
           <button data-m="corner" title="X / hold Shift">Corner</button>
           <button data-m="center" title="C / hold Ctrl">Centre</button>
-          <button data-m="color" title="V">Colour</button>
+          <button data-m="color" title="V / hold Ctrl+Shift">Colour</button>
+          <button data-m="pen" title="B">Pen</button>
         </div>
         <div id="numpad" class="numpad"></div>
         <div class="row"><button id="btnDel" class="wide">Delete</button></div>
@@ -62,16 +63,19 @@
       </section>
       <section class="help">
         <h3>Keys</h3>
-        <p><kbd>1–9</kbd> digit · <kbd>Shift</kbd>+digit corner · <kbd>Ctrl</kbd>/<kbd>Alt</kbd>+digit centre<br>
-        <kbd>Z X C V</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clear<br>
-        Drag to select, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to add, double-click selects matching digits. Arrow keys move.</p>
+        <p><kbd>1–9</kbd> digit · <kbd>Shift</kbd>+digit corner · <kbd>Ctrl</kbd>/<kbd>Alt</kbd>+digit centre · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+digit colour (a cell can hold several)<br>
+        <kbd>Z X C V B</kbd> or <kbd>Space</kbd> switch mode · <kbd>Del</kbd> clears one layer: digit, then corner, then centre marks<br>
+        <kbd>Shift</kbd>/<kbd>Ctrl</kbd>-click the numpad for corner/centre marks<br>
+        Drag to select, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to add, double-click selects matching digits or colours. Arrow keys move.<br>
+        Pen: drag from a cell centre to draw between centres, from a grid corner to draw along grid lines; draw over a line or right-drag to erase. Digits pick the pen colour.</p>
       </section>
     </div>
   </aside>
 
   <section class="board">
     <div class="titlebar"><h1 id="pTitle"></h1><span id="pAuthor"></span></div>
-    <div class="gridwrap"><svg id="grid" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="Sudoku grid"></svg></div>
+    <div class="gridwrap"><svg id="grid" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="Sudoku grid"></svg>
+      <div id="pauseCover" class="pausecover" hidden><b>Paused</b><span class="muted">The grid is hidden while the timer is stopped.</span><button id="btnResume" class="accent">Resume</button></div></div>
     <div id="status" class="status"></div>
   </section>
 
@@ -80,10 +84,8 @@
     <section id="toolHelp" class="help"></section>
     <section id="metaSet">
       <h3>Puzzle</h3>
-      <input id="inTitle" placeholder="Title" autocomplete="off">
-      <input id="inAuthor" placeholder="Author" autocomplete="off">
-      <div class="lbl">Rules <button id="btnAutoRules" class="mini" title="Fill with auto-generated rules">Auto-fill</button></div>
-      <textarea id="inRules" rows="7" placeholder="Leave empty to use the auto-generated rules (shown when solving)."></textarea>
+      <div id="metaSum" class="metasum"></div>
+      <button id="btnInfo" class="wide" title="Edit the title, author, rules text and the messages SudokuPad shows">Title, author &amp; rules…</button>
     </section>
     <section id="rulesView" hidden>
       <h3>Rules</h3>
@@ -93,10 +95,11 @@
       <h3>Computer help</h3>
       <label class="chk"><input type="checkbox" id="chkTC" checked> True candidates <span class="muted">(live)</span></label>
       <label class="chk"><input type="checkbox" id="chkConf" checked> Highlight rule breaks</label>
+      <label class="chk" data-solve title="Placing a digit removes it from the pencil marks of every cell it sees"><input type="checkbox" id="chkAuto" checked> Auto-remove pencil marks</label>
       <div class="btns">
         <button id="btnCount">Count solutions</button>
         <button id="btnSolve">Show solution</button>
-        <button id="btnLogic" data-set>Logic pass</button>
+        <button id="btnPath" data-set title="Solve step by step, easiest technique first, and list every step">Solve path</button>
         <button id="btnHint" data-solve>Hint</button>
         <button id="btnFill" data-solve>Fill candidates</button>
         <button id="btnCheck" data-solve>Check</button>
@@ -134,6 +137,50 @@
   </form>
 </dialog>
 
+<dialog id="dlgInfo" class="xwide">
+  <form method="dialog">
+    <h3>Title, author and rules</h3>
+    <div class="infogrid">
+      <div class="infoedit">
+        <div class="row2">
+          <label>Title<input id="inTitle" autocomplete="off"></label>
+          <label>Author<input id="inAuthor" autocomplete="off"></label>
+        </div>
+        <div class="lbl">Rules <button type="button" id="btnAutoRules" class="mini" title="Replace the text with the rules made from the puzzle (Ctrl+Z in the text brings yours back)">Insert automatic rules</button></div>
+        <div class="rtbar" id="rtBar">
+          <button type="button" data-rt="bold" title="Bold (Ctrl+B): the selected letters become bold Unicode letters, the only bold SudokuPad shows. Accented letters stay plain."><b>B</b></button>
+          <button type="button" data-rt="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+          <button type="button" data-rt="bolditalic" title="Bold italic"><b><i>BI</i></b></button>
+          <button type="button" data-rt="plain" title="Plain letters again">Aa</button>
+          <span class="sep"></span>
+          <button type="button" data-rt="bullet" title="Bulleted list (again to remove)">• List</button>
+          <button type="button" data-rt="number" title="Numbered list (again to remove)">1. List</button>
+          <button type="button" data-rt="circled" title="List numbered ① ② ③ (again to remove)">① List</button>
+          <button type="button" data-rt="indent" title="Indent the selected lines (SudokuPad ignores ordinary spaces at the start of a line)">⇥</button>
+          <button type="button" data-rt="outdent" title="Remove the indent">⇤</button>
+          <span class="sep"></span>
+          <select id="rtDivider" title="A divider line between parts of the text"></select>
+          <select id="rtSymbol" title="Insert a symbol"></select>
+          <button type="button" data-rt="link" title="A link (SudokuPad only makes links to sudokupad.app clickable)">Link</button>
+        </div>
+        <textarea id="inRules" rows="14" placeholder="Leave empty to use the automatic rules. Blank lines show as blank lines in SudokuPad."></textarea>
+        <h4>Messages in SudokuPad</h4>
+        <label>When the solver finishes the puzzle<input id="inMsgOk" maxlength="500" autocomplete="off" placeholder="You solved the puzzle! The solution is correct."></label>
+        <label>When the grid is full but wrong<input id="inMsgBad" maxlength="500" autocomplete="off" placeholder="Darn, that's not the solution! Did you miss some rules?"></label>
+        <p class="muted small">SudokuPad shows these only when it can check the answer, so the puzzle needs a unique solution. Leave empty for SudokuPad's own messages.</p>
+      </div>
+      <div class="infoprev">
+        <h4>Preview: how SudokuPad shows it</h4>
+        <div class="sphead"><b id="pvTitle"></b> <span id="pvAuthor"></span></div>
+        <div class="sprules" id="pvRules"></div>
+        <div id="pvNotes" class="pvnotes"></div>
+        <div class="spmsg"><div class="spmsgt">🎉 Yey, Congrats! 🎉</div><div id="pvMsg"></div></div>
+      </div>
+    </div>
+    <div class="row end"><button value="close" class="accent">Done</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgConfirm">
   <form method="dialog">
     <p id="confirmText"></p>
@@ -141,16 +188,117 @@
   </form>
 </dialog>
 
-<dialog id="dlgExport">
+<dialog id="dlgExport" class="wide">
   <form method="dialog">
     <h3>Export puzzle</h3>
-    <p class="muted">Save this JSON to a file to load it later with Import.</p>
-    <textarea id="exportText" rows="10" readonly></textarea>
-    <div class="row end"><button type="button" id="btnExpCopy">Copy</button><button type="button" id="btnExpDl" class="accent">Download .json</button><button value="close">Close</button></div>
+    <div class="seg exptabs" id="expTabs">
+      <button type="button" data-t="json" class="on">File (.json)</button>
+      <button type="button" data-t="spad">SudokuPad</button>
+      <button type="button" data-t="lmd">Logic Masters</button>
+      <button type="button" data-t="discord">Discord</button>
+    </div>
+    <div data-pane="json">
+      <p class="muted">Save this JSON to a file to load it later with Import.</p>
+      <textarea id="exportText" rows="10" readonly></textarea>
+      <div class="row end"><button type="button" id="btnExpCopy">Copy</button><button type="button" id="btnExpDl" class="accent">Download .json</button></div>
+    </div>
+    <div data-pane="spad" hidden>
+      <p class="muted">A link that opens the puzzle in SudokuPad, with its lines, cages, clues, title and rules. The whole puzzle is stored in the link, so it is long, and nothing is uploaded.</p>
+      <textarea id="spUrl" rows="5" readonly class="mono"></textarea>
+      <div id="spMsg" class="out cmsg"></div>
+      <div class="row end"><button type="button" id="spCopy">Copy link</button><button type="button" id="spOpen" class="accent">Open in SudokuPad</button></div>
+      <h4>Short link</h4>
+      <p class="muted">For a link like sudokupad.app/abc123: open the puzzle in SudokuPad, choose Settings → Import/Export → Create Short URL, and paste the link here. It's saved with the puzzle and used in the Logic Masters text.</p>
+      <div class="row"><input id="spShort" placeholder="https://sudokupad.app/…" autocomplete="off" spellcheck="false"><button type="button" data-copy="spShort">Copy</button></div>
+      <div id="spShortMsg" class="out cmsg"></div>
+    </div>
+    <div data-pane="lmd" hidden>
+      <p class="muted">Everything for a new entry in the Logic Masters puzzle portal.</p>
+      <h4>1. Image</h4>
+      <div class="lmimg"><img id="lmImg" alt="The puzzle as an image"></div>
+      <div class="row center">
+        <label class="inl">Size <select id="lmSize"><option value="400">400 px</option><option value="500">500 px</option><option value="600" selected>600 px</option><option value="800">800 px</option><option value="1000">1000 px</option></select></label>
+        <span id="lmImgInfo" class="muted"></span>
+        <button type="button" id="lmPng" class="accent">Download PNG</button>
+      </div>
+      <h4>2. Upload it</h4>
+      <p class="muted">Upload the PNG on Logic Masters' <a href="https://logic-masters.de/Dateien/" target="_blank" rel="noopener">upload files</a> page (images up to 1000 px wide). It shows a six-character image ID: type it here and it goes into the puzzle text.</p>
+      <input id="lmImgId" placeholder="Image ID, e.g. a1b2c3" autocomplete="off" spellcheck="false" maxlength="12">
+      <h4>3. Puzzle text</h4>
+      <p class="muted">On <a href="https://logic-masters.de/Raetselportal/Eigene/einstellen.php" target="_blank" rel="noopener">Publish puzzle</a>, paste the title and this text (HTML: the rules, the image, a link to solve online).</p>
+      <div class="row"><input id="lmTitle" readonly placeholder="(no title)"><button type="button" data-copy="lmTitle">Copy</button></div>
+      <textarea id="lmHtml" rows="8" readonly class="mono"></textarea>
+      <div class="row center"><label class="chk"><input type="checkbox" id="lmLink" checked> Link to SudokuPad (text and image)</label><span class="grow"></span><button type="button" data-copy="lmHtml">Copy text</button></div>
+      <div id="lmLinkNote" class="out cmsg"></div>
+      <h4>4. Solution code</h4>
+      <div id="lmMsg" class="out cmsg"></div>
+      <div class="row center"><label class="inl">Digits of <select id="lmCodeA"></select></label><label class="inl">and <select id="lmCodeB"></select></label></div>
+      <div class="row"><input id="lmCode" readonly class="mono" placeholder="Solution code"><button type="button" data-copy="lmCode">Copy</button></div>
+      <div class="lbl">Description (English)</div>
+      <div class="row"><input id="lmCodeEn" readonly><button type="button" data-copy="lmCodeEn">Copy</button></div>
+      <div class="lbl">Description (German)</div>
+      <div class="row"><input id="lmCodeDe" readonly><button type="button" data-copy="lmCodeDe">Copy</button></div>
+    </div>
+    <div data-pane="discord" hidden>
+      <p class="muted">A post for Discord: the title, the author, a link to solve the puzzle, your difficulty estimate hidden in a spoiler and the rules in Discord's formatting (bold and italic included). You can edit the text before copying it. Paste the picture too.</p>
+      <h4>Text</h4>
+      <textarea id="dcText" rows="10"></textarea>
+      <div class="row center">
+        <label for="dcDiff">Difficulty (in a spoiler)</label>
+        <input id="dcDiff" class="grow" list="dcDiffList" maxlength="100" placeholder="None: pick or type, e.g. ★★★☆☆">
+        <datalist id="dcDiffList"><option value="★☆☆☆☆"><option value="★★☆☆☆"><option value="★★★☆☆"><option value="★★★★☆"><option value="★★★★★"><option value="Easy"><option value="Medium"><option value="Hard"><option value="Very hard"></datalist>
+      </div>
+      <div class="row center">
+        <div id="dcRate" class="out cmsg grow"></div><button type="button" id="dcRateUse" hidden>Use</button>
+      </div>
+      <div class="row center">
+        <label class="chk"><input type="checkbox" id="dcHeading" checked> Title as a heading</label>
+        <label class="chk"><input type="checkbox" id="dcLink" checked> Link to SudokuPad</label>
+        <span class="grow"></span><button type="button" data-copy="dcText" class="accent">Copy text</button>
+      </div>
+      <div id="dcMsg" class="out cmsg"></div>
+      <h4>Picture</h4>
+      <div class="lmimg"><img id="dcImg" alt="The puzzle as an image"></div>
+      <div id="dcImgMsg" class="out cmsg"></div>
+      <div class="row end"><button type="button" id="dcPngDl">Download PNG</button><button type="button" id="dcPngCopy" class="accent">Copy picture</button></div>
+    </div>
+    <div class="row end"><button value="close">Close</button></div>
   </form>
 </dialog>
 
-<script src="constraints.js"></script>
-<script src="app.js"></script>
+<dialog id="dlgCustom" class="wide">
+  <div id="cfHead"></div>
+  <details id="cfAI" class="cfai">
+    <summary>Describe it in words and let an AI write it</summary>
+    <p class="muted">Any AI chat (Claude, ChatGPT, Gemini…) can turn a description into a formula for this site. Nothing is sent from here: you copy a prompt into the chat and paste its answer back.</p>
+    <h4>1. Describe it</h4>
+    <textarea id="aiDesc" rows="3"></textarea>
+    <div class="row" style="margin-top:6px"><button type="button" id="aiCopy" class="accent">Copy prompt</button><button type="button" id="aiExample">Try an example</button></div>
+    <details><summary>Show the prompt</summary><textarea id="aiPrompt" rows="10" readonly class="mono"></textarea></details>
+    <h4>2. Paste the AI's answer</h4>
+    <textarea id="aiAnswer" rows="5" class="mono" placeholder="Paste the whole reply here (or any constraint JSON)." spellcheck="false"></textarea>
+    <div id="aiMsg" class="out cmsg"></div>
+    <div class="row end"><button type="button" id="aiReview" class="accent">Fill in the form</button></div>
+    <details class="airef"><summary>What you can make, with examples</summary><div id="aiRef" class="fhelp"></div></details>
+  </details>
+  <form method="dialog" id="customForm"></form>
+</dialog>
+
+<dialog id="dlgLib" class="wide">
+  <form method="dialog">
+    <h3>Constraint library</h3>
+    <p class="muted">Constraints you create are kept in this browser. Adding one copies it into the puzzle, so it travels with share links and exports.</p>
+    <div id="libList" class="liblist"></div>
+    <div id="libMsg" class="out cmsg"></div>
+    <div class="row wrap">
+      <label class="btn" title="Add the constraints from a .json file (a library export, a puzzle export or a single constraint)">Import file…<input type="file" id="libFile" accept=".json,application/json" hidden></label>
+      <button type="button" id="libExport" title="Download your library as a .json file, to back it up or move it to another browser">Export library</button>
+    </div>
+    <div class="row end"><button type="button" id="libNew" title="Make a line, cage, dot, cell mark or outside clue">New constraint…</button><button type="button" id="libNewRule" title="Make a rule that applies to the whole grid">New global rule…</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+
+<script type="module" src="src/ui/main.js"></script>
 </body>
 </html>
