@@ -8,13 +8,15 @@ It's plain HTML and JavaScript: no build step, no dependencies, no server.
 
 ## Running it locally
 
-The page loads its code as ES modules, which browsers only allow over HTTP, so serve the folder with any static server, for example:
+The page loads its code as ES modules, which browsers only allow over HTTP, so serve the folder:
 
 ```sh
-python -m http.server
+python serve.py
 ```
 
 then open http://localhost:8000. Opening `index.html` straight from disk (a `file://` page) doesn't work.
+
+`serve.py` is `python -m http.server` that tells the browser to check every file for changes. With a plain static server the browser may keep old copies of the script files after you update the code, and run a mix of old and new code; if that happens, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac).
 
 The solver runs in a background Web Worker; if a browser can't start it, the page runs the solver itself and long searches can briefly freeze it.
 

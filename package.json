@@ -7,6 +7,6 @@
     "test": "node test/golden-engine.mjs && node test/golden-ui.mjs",
     "test:engine": "node test/golden-engine.mjs",
     "test:ui": "node test/golden-ui.mjs",
-    "serve": "python3 -m http.server"
+    "serve": "python3 serve.py"
   }
 }

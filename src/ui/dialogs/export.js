@@ -10,7 +10,7 @@ import { exCh } from '../solver-client.js';
 import { save } from '../persist.js';
 import { fogOn } from '../board.js';
 
-const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0, dcPng: null, dcPngUrl: '' };
+const ex = { tab: 'json', solKey: '', sol: null, png: null, pngUrl: '', pngSize: 0, dcPng: null, dcPngUrl: '', dcEdited: null };   // dcEdited: the puzzle the Discord text was edited for
 export const fileBase = () => (app.P.title || 'puzzle').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'puzzle';
 
 function openExport() {
@@ -107,20 +107,23 @@ async function refreshLmd() {
 }
 
 // The Discord post: the short link when there is an up-to-date one, else the long link (with the solution once known).
-// One message holds 2000 characters, and long links make that easy to pass.
+// One message holds 2000 characters, and long links make that easy to pass. The text can be edited before copying;
+// the edits stay until the puzzle or the options change.
 async function refreshDiscord() {
-  const P = app.P, s = ex.solKey === JSON.stringify(P) ? ex.sol : null, stt = shortLinkState(P);
+  const P = app.P, key = JSON.stringify(P), s = ex.solKey === key ? ex.sol : null, stt = shortLinkState(P);
   const link = !$('dcLink').checked ? '' : stt === 'ok' ? P.spLink.url : spadUrl(s);
-  const text = discordText(P, app.reg, { link, heading: $('dcHeading').checked });
-  $('dcText').value = text;
-  const len = [...text].length, long = len > DISCORD_LIMIT;
+  if (ex.dcEdited !== key) { ex.dcEdited = null; $('dcText').value = discordText(P, app.reg, { link, heading: $('dcHeading').checked }); }
+  discordCount(link, stt);
+  if (!s && link && !ex.dcEdited) { const r = await exportSolution(); if (r && ex.tab === 'discord' && !ex.dcEdited) refreshDiscord(); }
+}
+function discordCount(link = $('dcLink').checked, stt = shortLinkState(app.P)) {
+  const len = [...$('dcText').value].length, long = len > DISCORD_LIMIT, long1 = link && stt !== 'ok' && /sudokupad\.app\/\?puzzleid=/.test($('dcText').value);
   $('dcMsg').innerHTML = (long ? `<span class="bad">${len} characters: too long for one Discord message (${DISCORD_LIMIT}, or 4000 with Nitro).` +
-      (link && stt !== 'ok' ? ' Most of it is the SudokuPad link: make a short link in the SudokuPad tab.' : '') + '</span>'
+      (long1 ? ' Most of it is the SudokuPad link: make a short link in the SudokuPad tab.' : '') + '</span>'
     : `${len} of ${DISCORD_LIMIT} characters.`) +
-    (!link ? '' : stt === 'ok' ? ' <span class="ok">✓</span> Uses the short link.'
+    (ex.dcEdited ? ' Edited: changing the options writes the text again.' : !link ? '' : stt === 'ok' ? ' <span class="ok">✓</span> Uses the short link.'
       : stt === 'stale' ? ' <span class="bad">The short link is out of date (the puzzle has changed), so the text uses the long link.</span>'
       : long ? '' : ' Uses the long link; a short one from the SudokuPad tab is neater.');
-  if (!s && link) { const r = await exportSolution(); if (r && ex.tab === 'discord') refreshDiscord(); }
 }
 async function refreshDcImage() {
   if (ex.dcPng) return;
@@ -154,7 +157,8 @@ export function initExport() {
   $('lmPng').onclick = async () => { await refreshLmdImage(); download(ex.png, fileBase() + '.png'); };
   for (const id of ['lmImgId', 'lmLink', 'lmCodeA', 'lmCodeB']) $(id).addEventListener(id === 'lmImgId' ? 'input' : 'change', refreshLmd);
   document.querySelectorAll('#dlgExport [data-copy]').forEach(b => { b.onclick = () => copyFrom(b, $(b.dataset.copy).value, $(b.dataset.copy)); });
-  $('dcHeading').onchange = refreshDiscord; $('dcLink').onchange = refreshDiscord;
+  $('dcHeading').onchange = $('dcLink').onchange = () => { ex.dcEdited = null; refreshDiscord(); };
+  $('dcText').oninput = () => { ex.dcEdited = JSON.stringify(app.P); discordCount(); };
   $('dcPngCopy').onclick = copyDcImage;
   $('dcPngDl').onclick = async () => { await refreshDcImage(); download(ex.dcPng, fileBase() + '.png'); };
   $('btnExpCopy').onclick = () => copyFrom($('btnExpCopy'), $('exportText').value, $('exportText'));
